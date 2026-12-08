@@ -3,6 +3,7 @@
 // wood and the floor. Every surface is a tiny hand-made pixel texture, so on the scene's pixel grid they read as
 // pixel art, but the camera can swing around them.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const PPU = 14;                                          // texels per world unit, about the scene's pixel grid
 let seed = 7;
@@ -211,4 +212,120 @@ export function makeStall(kind, s = 1) {
     pools: [{ x: 0, z: fz + 1.3, rx: 4.2, rz: 1.6, color: T.light, k: 0.4 }, ...lanterns.map(p => ({ x: p.x, z: p.z + 0.6, rx: 1.4, rz: 0.8, color: T.lantern, k: 0.45 }))],
     update(dt, t, wind = 0.5) { for (const f of anim) f(dt, t, wind); },
   };
+}
+
+// ---------- rooftop structures ----------
+// a thin beam between two points
+const UP = new THREE.Vector3(0, 1, 0);
+function strut(g, a, b, t, mat) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), m = new THREE.Mesh(new THREE.BoxGeometry(t, A.distanceTo(B), t), mat);
+  m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(UP, B.clone().sub(A).normalize()); g.add(m); return m;
+}
+// the steel of the big rooftop builds never moves: fold it into one mesh per colour, so it costs a few draw calls
+// (twice over, with the wet-floor mirror) instead of a hundred
+function bake(g) {
+  const sets = new Map();
+  for (const m of [...g.children]) {
+    const mt = m.material;
+    if (!m.isMesh || !mt.isMeshLambertMaterial || mt.map) continue;
+    const key = mt.color.getHex() + ':' + mt.side;
+    if (!sets.has(key)) sets.set(key, { mat: mt, geos: [] });
+    m.updateMatrix(); const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    sets.get(key).geos.push(geo.applyMatrix4(m.matrix)); m.geometry.dispose(); g.remove(m);
+  }
+  for (const { mat, geos } of sets.values()) g.add(new THREE.Mesh(mergeGeometries(geos), mat));
+}
+// neon tubes: glyphs drawn as glowing strokes on a dark-transparent canvas
+// 'halo': the light the tubes throw around the letters; 'back': the dark sheet-metal backs of the letters with lit edges
+function neonTex(w, h, text, color, mode, pad = 0) {
+  return ctex(w + 2 * pad, h + 2 * pad, (x, W, H) => {
+    x.clearRect(0, 0, W, H);
+    const p = pad * PPU, size = Math.min((H - 2 * p) * 0.8, (W - 2 * p) / [...text].length * 1.0), cy = H / 2 + 1;
+    x.font = `900 ${size}px "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    if (mode === 'halo') {
+      x.shadowColor = color; x.shadowBlur = size * 0.25; x.strokeStyle = color;
+      x.globalAlpha = 0.35; x.lineWidth = size * 0.16; x.strokeText(text, W / 2, cy);
+      x.globalAlpha = 1; x.lineWidth = size * 0.07; x.strokeText(text, W / 2, cy);
+    } else {
+      x.fillStyle = '#17141c'; x.fillText(text, W / 2, cy);
+      x.strokeStyle = color; x.lineWidth = Math.max(1, size * 0.035); x.globalAlpha = 0.8; x.strokeText(text, W / 2, cy);
+    }
+  });
+}
+// a huge neon sign on the roof, seen from behind: its tubes face the city, we see them mirrored through the steel frame
+// that carries them, with a catwalk and a ladder; it lights the frame and throws its glow past it toward us
+export function makeSignBack({ text = 'ホテル夜光', color = '#ff3fb0', accent = '#5ff6ff', glowHex = 0xff3fb0 } = {}) {
+  seed = 91;
+  const g = new THREE.Group(), anim = [], W = 15, H = 5.6, y0 = 4.6, steel = lam({ color: 0x2a2630 }), dark = lam({ color: 0x15131a });
+  // we look at the letters from behind (mirrored): dark sheet-metal backs, the tubes' light spilling around them;
+  // a second line in the accent colour has a dying tube
+  const line = (w, h, txt, col, y, x0, k) => {
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(w + 3, h + 3), new THREE.MeshBasicMaterial({ map: neonTex(w, h, txt, col, 'halo', 1.5),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    halo.scale.x = -1; halo.position.set(x0, y, -0.4); halo.material.color.setScalar(k); g.add(halo);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: neonTex(w, h, txt, col, 'back'), alphaTest: 0.5 }));
+    back.scale.x = -1; back.position.set(x0, y, -0.25); g.add(back);
+    return halo;
+  };
+  const main = line(W - 1, H * 0.72, text, color, y0 + H * 0.58, 0, 1);
+  const sub = line(W * 0.55, H * 0.2, '24H · ROOMS', accent, y0 + H * 0.13, -W * 0.18, 1);
+  anim.push((dt, t) => {
+    const dip = Math.random() > 0.993 ? 0.35 : 1;
+    main.material.color.setScalar(dip * (0.96 + 0.04 * Math.sin(t * 50)));
+    sub.material.color.setScalar(Math.sin(t * 0.9) > 0.75 && Math.random() > 0.5 ? 0.1 : 1);   // a dying tube
+  });
+  // steel frame in front of the tubes: posts, rails, cross bracing
+  const fz = 0.15;
+  for (let x = -W / 2; x <= W / 2 + 0.01; x += W / 6) strut(g, [x, 0, fz], [x, y0 + H, fz], 0.16, steel);
+  for (const y of [y0, y0 + H * 0.36, y0 + H * 0.7, y0 + H]) strut(g, [-W / 2, y, fz], [W / 2, y, fz], 0.14, steel);
+  for (let i = 0; i < 6; i++) {
+    const x = -W / 2 + i * W / 6;
+    strut(g, [x, y0, fz + 0.05], [x + W / 6, y0 + H * 0.7, fz + 0.05], 0.06, dark);
+    strut(g, [x, 0.6, fz + 0.05], [x + W / 6, y0 - 0.2, fz + 0.05], 0.07, dark);
+    strut(g, [x + W / 6, 0.6, fz + 0.05], [x, y0 - 0.2, fz + 0.05], 0.07, dark);
+  }
+  // backward legs and the catwalk with its railing and a ladder
+  for (const x of [-W / 2, 0, W / 2]) strut(g, [x, 0, -2.2], [x, y0 + H * 0.7, fz], 0.14, steel);
+  boxM(g, W + 0.6, 0.08, 1.3, lam({ color: 0x3a3640 }), 0, y0 - 0.05, fz + 0.65);
+  for (let x = -W / 2; x <= W / 2 + 0.01; x += 1.5) strut(g, [x, y0, fz + 1.25], [x, y0 + 1.0, fz + 1.25], 0.05, steel);
+  strut(g, [-W / 2, y0 + 1.0, fz + 1.25], [W / 2, y0 + 1.0, fz + 1.25], 0.05, steel);
+  strut(g, [-W / 2, y0 + 0.5, fz + 1.25], [W / 2, y0 + 0.5, fz + 1.25], 0.035, steel);
+  const lx = W / 2 - 1.2;
+  for (const sx of [-0.25, 0.25]) strut(g, [lx + sx, 0, fz + 1.4], [lx + sx, y0, fz + 1.4], 0.05, steel);
+  for (let y = 0.4; y < y0; y += 0.42) strut(g, [lx - 0.25, y, fz + 1.4], [lx + 0.25, y, fz + 1.4], 0.04, steel);
+  // transformer boxes on the catwalk, a work lamp, cables hanging between the posts
+  boxM(g, 1.0, 0.8, 0.6, lam({ color: 0x4a4650 }), -W / 2 + 1.4, y0 + 0.4, fz + 0.6);
+  boxM(g, 0.7, 0.6, 0.5, lam({ color: 0x4a4650 }), -1.5, y0 + 0.3, fz + 0.6);
+  const led = boxM(g, 0.08, 0.08, 0.02, glow(0x40ff80, 1.6), -W / 2 + 1.2, y0 + 0.55, fz + 0.92);
+  anim.push((dt, t) => led.material.color.setRGB(0.3, Math.sin(t * 6) > 0 ? 1.8 : 0.2, 0.5));
+  // its light: on the steel (from behind the frame) and a little on the roof in front
+  const L = new THREE.PointLight(glowHex, 16, 14, 1.3); L.position.set(0, y0 + H * 0.55, -1.2); g.add(L);
+  bake(g);
+  return { g, lights: [L], update(dt, t) { for (const f of anim) f(dt, t); }, W, top: y0 + H };
+}
+// a lattice radio mast with dishes, panel antennas and blinking red lights
+export function makeMast(h = 11) {
+  seed = 57;
+  const g = new THREE.Group(), anim = [], steel = lam({ color: 0x46424e }), r0 = 1.1, r1 = 0.35;
+  const at = (k, a) => { const r = r0 + (r1 - r0) * k; return [Math.cos(a) * r, k * h, Math.sin(a) * r]; };
+  const A = [0, 2.094, 4.189].map(a => a + 0.5);
+  for (const a of A) strut(g, at(0, a), at(1, a), 0.12, steel);
+  for (let i = 0; i < 9; i++) {
+    const k0 = i / 9, k1 = (i + 1) / 9;
+    A.forEach((a, j) => { const b = A[(j + 1) % 3]; strut(g, at(k0, a), at(k0, b), 0.06, steel); strut(g, at(k0, a), at(k1, b), 0.04, steel); });
+  }
+  const plat = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.08, 10), lam({ color: 0x3a3640 })); plat.position.y = h * 0.72; g.add(plat);
+  const panelM = lam({ color: 0xb8b4c0 });
+  for (const a of A) { const p = boxM(g, 0.3, 1.2, 0.12, panelM, Math.cos(a) * 0.9, h * 0.8, Math.sin(a) * 0.9); p.rotation.y = -a; }
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 8, 0, Math.PI * 2, 0, 0.9), lam({ color: 0xd0ccd8, side: THREE.DoubleSide }));
+  dish.position.set(0.9, h * 0.55, 0.3); dish.rotation.z = -1.3; g.add(dish);
+  strut(g, [0.4, h * 0.55, 0.3], [0.9, h * 0.55, 0.3], 0.08, steel);
+  strut(g, [0, h, 0], [0, h + 2.5, 0], 0.05, steel);
+  const reds = [h + 2.5, h, h * 0.5].map(y => boxM(g, 0.18, 0.18, 0.18, glow(0xff2020, 2), 0, y + 0.1, 0));
+  anim.push((dt, t) => reds.forEach((m, i) => m.material.color.setRGB(Math.sin(t * 2.6 - i * 0.6) > 0.3 ? 2.6 : 0.15, 0.05, 0.05)));
+  boxM(g, 1.4, 1.2, 0.9, lam({ color: 0x4a4650 }), 1.6, 0.6, 0.6);           // equipment cabinet at the foot
+  const led = boxM(g, 0.4, 0.06, 0.02, glow(0x40c0ff, 1.5), 1.6, 0.9, 1.06);
+  anim.push((dt, t) => led.material.color.setRGB(0.2, Math.random() > 0.9 ? 0.4 : 1.2, 1.6));
+  bake(g);
+  return { g, lights: [], update(dt, t) { for (const f of anim) f(dt, t); }, reds };
 }

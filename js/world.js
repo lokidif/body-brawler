@@ -11,8 +11,8 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { ASSETS } from './stages.js?v=2';
 import { shared as softU, softScene, SoftPass, RaysPass, beam, clearBeams, mist, bokeh, pool, petals, updateSoft } from './atmos.js?v=1';
-import { makeStall } from './stall3d.js?v=1';
-const VER = 'v7';                                      // bump with every published asset change
+import { makeStall, makeSignBack, makeMast } from './stall3d.js?v=2';
+const VER = 'v8';                                      // bump with every published asset change
 
 const box = document.getElementById('stageBox');
 const canvas = document.getElementById('gl');
@@ -66,12 +66,13 @@ const LAYOUT = {
   },
   roof: {
     W: 64, fog: 0x170f0c, sky: 0x1a100d, railZ: -5.2, front: 9, edge: 'facade', strip: 0xff4a3a,
-    props: [['dish', -29, -4.4], ['shed', -21.5, -4.2], ['ac', -14, -3.9], ['tank', -6, -4.5],
-            ['ac', 17, -3.9, true], ['tank', 23.5, -4.5, true], ['dish', 30, -4.4, true]],
+    props: [['dish', -29, -4.4], ['shed', -21.5, -4.2], ['ac', -14, -3.9], ['ac', 17, -3.9, true], ['dish', 32, -4.4, true]],
     stalls: [['bar', 8.5, -3.8]],
+    // a hotel sign on the next roof, seen from behind, and a radio mast: 3D, so the camera can swing past them
+    structures: [['sign', -4, -11], ['mast', 27.5, -13]],
     breakables: [['cab', 6.5], ['cr', -9], ['vend', 14], ['cr', 26], ['cab', -24], ['vend', -17]],
     vents: [[-14, 3.8, -3.6, 0.6]], drips: [[1.9, -5.0, 0], [0, 9.5, -30]],
-    rays: [{ p: [-6, 7, -20], c: [1, 0.55, 0.3], r: 0.15, k: 1.2 }, { p: [24, 7, -20], c: [1, 0.4, 0.45], r: 0.15, k: 1.1 },
+    rays: [{ p: [-4, 7.8, -13.5], c: [1, 0.3, 0.75], r: 0.14, k: 0.45 }, { p: [27.5, 9, -20], c: [1, 0.45, 0.4], r: 0.15, k: 1.1 },
            { p: [-29, 9, -20], c: [0.5, 0.85, 1], r: 0.14, k: 1 }],
     beams: [], pools: [], mist: 0x8a4a3a, bokeh: [0xff4a3a, 0xffa050, 0xffe0c0],
   },
@@ -671,6 +672,10 @@ async function buildStage(key) {
     for (const [sx, sy, sz, size] of st.steam) S.vents.push(steamVent(g, new THREE.Vector3(x + sx, sy, z + sz), size, 0xffe8d8, 12));
     const sh = blobShadow(3.6); sh.material.opacity = 0.45; sh.scale.y = 1.1; sh.position.set(x, 0.02, z + 1.6); g.add(sh); S.shadows.push(sh);
     S.spriteLights.push({ x, r: 5, k: 0.1, c: new THREE.Color(st.theme.light) });
+  }
+  for (const [kind, x, z] of C.structures || []) {
+    const st = kind === 'sign' ? makeSignBack() : makeMast(); st.g.position.set(x, 0, z); g.add(st.g); S.stalls.push(st);
+    if (kind === 'sign') { pool(sg, x, C.railZ + 1.4, 8, 1.4, 0xff3fb0, 0.14); S.spriteLights.push({ x, r: 9, k: 0.06, c: new THREE.Color(1, 0.25, 0.7) }); }
   }
   for (const [x, top, z, r, c, k] of C.beams || []) {
     beam(sg, [x, top, z], [x, 0.05, z + 1.4], r, c, k); S.spriteLights.push({ x, r: 3.5, k: 0.12, c: new THREE.Color(c) });
