@@ -25,7 +25,7 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
   const og = overlay.getContext('2d'), btns = [].concat(button), stats = [].concat(status);
   const say = t => stats.forEach(s => (s.textContent = t));
   let landmarker = null, on = false, busy = false, lastTs = -1, lastVt = -1, cpu = false, fails = 0, prev = null;
-  let punchS = 0, kickS = 0, sweepS = 0, blockS = 0, specialS = 0, templeT = 0, crossT = 0, baseHipY = null, baseLeg = 0, handsUpT = 0;
+  let punchS = 0, kickS = 0, sweepS = 0, blockS = 0, specialS = 0, templeT = 0, crossT = 0, baseHipY = null, baseLeg = 0, handsUpT = 0, baseX = 0.5;
   const armed = { punch: true, kick: true, sweep: true, jump: true, special: true };
 
   async function makeLandmarker() {
@@ -133,8 +133,11 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
     const crossed = lm[15].y < head && lm[16].y < head && Math.sign(lm[15].x - lm[16].x) !== Math.sign(lm[11].x - lm[12].x);
     crossT = crossed ? crossT + 1 : 0;
 
-    const lean = 0.5 - midX;                       // the image is mirrored for the player
-    out.left = lean < -0.08; out.right = lean > 0.08;
+    // stepping sideways, measured from where the player usually stands (not the middle of the picture), with a gap
+    // between starting and stopping so the walk does not flicker on and off at the edge
+    const lean = baseX - midX, on = 0.085, off = 0.05;   // the image is mirrored for the player
+    out.left = out.left ? lean < -off : lean < -on; out.right = out.right ? lean > off : lean > on;
+    if (Math.abs(lean) < off) baseX += (midX - baseX) * 0.02;   // standing still: slowly learn the resting spot
     if (temple) for (const w of [15, 16]) {        // pointing sideways with the free hand also picks a hack
       const s = w === 15 ? 11 : 12, dx = (lm[w].x - lm[s].x) / sw;
       if (dx < -1.2) out.right = true; if (dx > 1.2) out.left = true;

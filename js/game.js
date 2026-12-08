@@ -1,12 +1,14 @@
 // Zoombrawl rules: two of four fighters, player 1 against the computer or a friend online.
 // Fixed 60 Hz steps in world units (2 units = 1 m). world.js draws, this file decides.
 // Online is host-authoritative: the host simulates and sends snapshots, the guest only sends input and draws.
-import * as W from './world.js?v=9';
-import { initPose } from './pose.js?v=6';
+import * as W from './world.js?v=10';
+import { initPose } from './pose.js?v=7';
 
 const $ = id => document.getElementById(id);
 const FH = W.FH, STEP = 1000 / 60;
 const GRAV = 0.018, JUMP = 0.3, GAP = 1.9, RAM = 6;
+const SPECIAL_COST = 1;                              // one RAM cell per shot: earned by landing hits and blocking
+const TURN = 4;                                      // steps a new direction must be held before the fighter turns round
 // walk in units per second; power scales damage; chrome scales how long hacks hold on them; hack is the cell price
 const CHARS = {
   nova:   { name: 'NOVA',   walk: 4.8, power: 0.92, chrome: 1,   hack: 2, idle: { hz: 1.45, dip: 0.015, sway: 0.006 } },
@@ -46,7 +48,7 @@ const LESSONS = [
   { t: 'DUCKEN', b: 'In die Knie gehen: seine Schläge gehen drüber', key: 'S halten', pad: 'unten', tap: '▼ halten', seq: ['stand', 'duck'], foe: true, done: g => g.dodged || g.duckT > 90 },
   { t: 'AUS DER HOCKE', b: 'Geduckt schlagen trifft tief, geduckt ein Bein zur Seite fegt', key: 'S + J oder K', pad: 'unten + X oder A', tap: '▼ + SCHLAG oder TRITT', seq: ['duck', 'dpunch', 'duck', 'dsweep'], done: () => P.state === 'cpunch' || P.state === 'sweep' },
   { t: 'SPRUNG', b: 'Hochspringen', key: 'W / Leertaste', pad: 'oben', tap: '▲', seq: ['stand', 'jump'], done: () => P.state === 'jump' || P.state === 'airkick' },
-  { t: 'SPECIAL', b: 'Mit Abstand: beide Hände nach vorn stoßen', key: 'U', pad: 'B', tap: 'SPEZIAL', seq: ['guard', 'both'], done: () => P.state === 'special' },
+  { t: 'SPECIAL', b: 'Mit Abstand: beide Hände nach vorn stoßen. Kostet eine RAM-Zelle', key: 'U', pad: 'B', tap: 'SPEZIAL', seq: ['guard', 'both'], ram: true, done: () => P.state === 'special' },
   { t: 'WERFEN', b: 'Nah ran, dann beide Hände nach vorn: packen und werfen', key: 'I', pad: 'Y', tap: 'WURF', seq: ['guard', 'both'], close: true, done: () => P.state === 'throw' },
   { t: 'HACK', b: 'RAM ist voll. Finger an die Schläfe, dann mit der anderen Hand zur Seite oder nach oben zeigen', key: 'H, dann A / W / D', pad: 'LT, dann Stick', tap: 'HACK, dann ◀ ▲ ▶', seq: ['stand', 'temple', 'point'], ram: true, done: g => g.hacked },
   { t: 'ULTIMATE', b: 'Arme über dem Kopf kreuzen', key: 'O', pad: 'RT', tap: 'ULTI', seq: ['stand', 'cross'], ram: true, done: () => P.state === 'ult' },
@@ -63,7 +65,7 @@ let P, C, timer, msg, sub, msgT, over, overT, winner, stop, slow, steps = 0, gym
 let wins = [0, 0], round = 1, matchDone = false;     // best of three: two round wins take the match
 const shots = [], events = []; let evId = 0;
 const fighter = (slot, ch, x, face, mul) => ({ slot, ch, name: CHARS[ch].name, x, y: 0, vx: 0, vy: 0, face, hp: 100, ram: 0, mul,
-  state: 'idle', t: 0, cool: 0, hitDone: false, flash: 0, zap: 0, glitch: 0, bo: 0, step: 0, rot: 0, ko: false, air: false });
+  state: 'idle', t: 0, cool: 0, hitDone: false, flash: 0, zap: 0, glitch: 0, bo: 0, step: 0, rot: 0, ko: false, air: false, lastWant: 0, dirT: 0 });
 // full: a new match (round wins, RAM and broken props start over); otherwise just the next round
 function reset(full = true) {
   const c2 = mode === 'cpu' || mode === 'gym' ? cpuChar : mode === 'host' ? p2Char : C?.ch ?? cpuChar;
@@ -153,6 +155,9 @@ function update(f, o, c, mul) {
   }
   // free to act: idle, walk, block, duck
   const want = c.left === c.right ? 0 : c.left ? -1 : 1, sp = (c.speed ?? 1) * CHARS[f.ch].walk / 60;
+  // turning round needs the new direction held for a moment: a twitch of the body (or of a key) leaves the fighter as they were
+  f.dirT = want && want === f.lastWant ? f.dirT + 1 : want ? 1 : 0; f.lastWant = want;
+  const go = want && (want === f.face || f.dirT >= TURN) ? want : 0;
   if (c.ult && f.ram >= RAM) {
     setState(f, 'ult'); f.ram = 0; faceFoe(f, o); emit({ k: 'ult', x: f.x, by: f.ch }); call(f, 'ULTIMATE'); return;
   }
@@ -161,8 +166,11 @@ function update(f, o, c, mul) {
     emit({ k: 'hack', x: f.x, y: FH * 0.9, by: f.ch }); return;
   }
   if (c.throw || (c.special && canGrab(f, o))) { faceFoe(f, o); setState(f, 'grab'); return; }
-  if (c.jump) { setState(f, 'jump'); f.air = false; f.vy = JUMP; f.vx = want * sp * 1.1; if (want) f.face = want; return; }
-  if (c.special && f.cool <= 0 && !shots.some(s => s.o === f.slot)) { faceFoe(f, o); setState(f, 'special'); f.cool = 34; return; }
+  if (c.jump) { setState(f, 'jump'); f.air = false; f.vy = JUMP; f.vx = want * sp * 1.1; if (go) f.face = go; return; }
+  if (c.special && f.cool <= 0 && !shots.some(s => s.o === f.slot)) {
+    if (f.ram < SPECIAL_COST) { call(f, 'ZU WENIG RAM'); f.cool = 40; }
+    else { f.ram -= SPECIAL_COST; faceFoe(f, o); setState(f, 'special'); f.cool = 34; return; }
+  }
   if ((c.punch || c.kick) && f.cool <= 0) {
     const low = c.duck || f.state === 'duck';
     const k = c.kick ? (low ? 'sweep' : 'kick') : (low ? 'cpunch' : 'punch');
@@ -171,9 +179,9 @@ function update(f, o, c, mul) {
   // facing follows the feet and stays put afterwards; only attacks and the block turn toward the foe
   if (c.block) { if (f.state !== 'block') setState(f, 'block'); faceFoe(f, o); return; }
   if (c.duck) { if (f.state !== 'duck') setState(f, 'duck'); return; }
-  if (want) {
-    f.face = want;
-    const x0 = f.x; f.x += want * sp; keepNear(f, o);
+  if (go) {
+    f.face = go;
+    const x0 = f.x; f.x += go * sp; keepNear(f, o);
     if (Math.abs(f.x - x0) > 1e-4) {
       if (f.state !== 'walk') setState(f, 'walk');
       f.step += Math.abs(f.x - x0); return;
@@ -406,7 +414,7 @@ function cpu() {
     if (P.state === 'punch' && r < d.block + d.duck) { ai.duck = true; aiT = 16; return; }
   }
   if (dist > 4.5) {
-    if (Math.random() < d.special && !shots.some(s => s.o === 1)) { ai.special = true; return; }
+    if (C.ram >= SPECIAL_COST && Math.random() < d.special && !shots.some(s => s.o === 1)) { ai.special = true; return; }
     ai[toward] = true; if (Math.random() < 0.06) ai.jump = true; return;
   }
   if (dist > 3.0) { ai[toward] = true; if (Math.random() < 0.06) ai.jump = true; return; }
@@ -559,8 +567,8 @@ function clearShots() { for (const k of SHOTS) pend[k] = remote[k] = false; }
 // ---------- what gets drawn ----------
 function frameOf(f) {
   switch (f.state) {
-    case 'walk': return Math.floor(f.step / 0.42) % 2 ? 'walk2' : 'walk';
-    case 'back': return Math.floor(f.step / 0.42) % 2 ? 'back2' : 'back';
+    case 'walk': return Math.floor(f.step / W.WALK_STEP) % 2 ? 'walk2' : 'walk';    // the legs move in between (world.js)
+    case 'back': return Math.floor(f.step / W.WALK_STEP) % 2 ? 'back2' : 'back';
     case 'cpunch': return f.t >= 2 && f.t <= 12 ? 'cpunch' : 'crouch';
     case 'sweep': return f.t >= 4 && f.t <= 22 ? 'sweep' : 'crouch';
     case 'block': return 'block';
@@ -584,7 +592,7 @@ function frameOf(f) {
 }
 const r3 = v => Math.round(v * 1000) / 1000;
 const look = f => ({ ch: f.ch, x: r3(f.x), y: r3(f.y), face: f.face, frame: frameOf(f), rot: r3(f.rot || 0), flash: f.flash, zap: f.zap,
-  glitch: f.glitch, bo: f.bo, moving: f.state === 'walk' || f.state === 'back', hp: f.hp, ram: r3(f.ram) });
+  glitch: f.glitch, bo: f.bo, moving: f.state === 'walk' || f.state === 'back', st: r3(f.step), hp: f.hp, ram: r3(f.ram) });
 const shotLook = () => shots.map(s => ({ x: r3(s.x), y: r3(s.y), ch: s.ch, big: s.big, d: Math.sign(s.vx) }));
 const hackSlot = () => (P.state === 'hack' ? 0 : C.state === 'hack' ? 1 : -1);
 const snap = () => ({ P: look(P), C: look(C), sh: shotLook(), hk: hackSlot(), tm: r3(timer), msg, sub, mt: msgT, over, w: wins, dn: matchDone, st: STAGES[stageIdx][0],
@@ -797,7 +805,7 @@ for (const r of [H.r1, H.r2]) r.innerHTML = '<i>RAM</i>' + '<b></b>'.repeat(RAM)
 let lag1 = 100, lag2 = 100, shownMsg = '', callT = 0;
 function showCall(text, slot) { H.call.textContent = text; H.call.dataset.side = slot; H.call.classList.remove('pop'); void H.call.offsetWidth; H.call.classList.add('pop'); callT = 1.4; }
 function ramCells(el, ram, cost) {                 // the label says what the RAM is good for right now
-  const lab = ram >= RAM ? 'ULTI' : ram >= cost ? 'HACK' : 'RAM';
+  const lab = ram >= RAM ? 'ULTI' : ram >= cost ? 'HACK' : ram >= SPECIAL_COST ? 'SPEZ' : 'RAM';
   if (el.firstChild.textContent !== lab) el.firstChild.textContent = lab;
   el.classList.toggle('ready', ram >= cost);
   el.querySelectorAll('b').forEach((b, i) => { b.className = ram >= i + 1 ? 'on' : ram > i ? 'part' : ''; if (ram > i && ram < i + 1) b.style.setProperty('--p', (ram - i).toFixed(2)); });

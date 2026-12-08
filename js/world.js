@@ -105,17 +105,46 @@ const LAYOUT = {
 
 // ---------- sprites: world size follows pixel size, so every pose of a character keeps one scale ----------
 const DIM = 0.72;                                      // sit the fighters into the night so only real lights bloom
-// idle life without extra frames: the vertex shader lowers and sways only the upper body, the feet stay planted
+// idle life without extra frames: the vertex shader lowers and sways only the upper body, the feet stay planted.
+// Walking: the two stride pictures are the contact poses; in between, the fragment shader swings both legs in under
+// the hip (each half of the legs slides toward the middle, more at the feet than at the hip) for the passing pose.
+export const WALK_STEP = 1.2;                          // world units per step: one stride picture per step
 function bobShader(m) {
-  const bob = { value: new THREE.Vector3(0, 0, 1) };
+  const bob = { value: new THREE.Vector3(0, 0, 1) }, walk = { value: new THREE.Vector4(0, 0.46, 0.5, 0) };
   m.material.onBeforeCompile = s => {
-    s.uniforms.uBob = bob;
+    s.uniforms.uBob = bob; s.uniforms.uWalk = walk;
     s.vertexShader = 'uniform vec3 uBob;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       float bw = smoothstep(0.28, 1.0, clamp(position.y / uBob.z, 0.0, 1.0));
       transformed.y -= uBob.x * bw * uBob.z;
       transformed.x += uBob.y * bw * uBob.z;`);
+    s.fragmentShader = 'uniform vec4 uWalk;\n' + s.fragmentShader.replace('#include <map_fragment>', `
+      vec2 wuv = vMapUv;
+      float below = clamp((uWalk.y - wuv.y) / uWalk.y, 0.0, 1.0), wd = uWalk.x * uWalk.w * below;
+      vec4 sampledDiffuseColor = texture2D(map, wuv);
+      if (wd > 0.0) {
+        vec4 la = texture2D(map, vec2(wuv.x - wd, wuv.y)), lb = texture2D(map, vec2(wuv.x + wd, wuv.y));
+        bool fb = wuv.x + wd > uWalk.z && lb.a > 0.5, ba = wuv.x - wd < uWalk.z && la.a > 0.5;
+        sampledDiffuseColor = fb ? lb : ba ? la : vec4(0.0);
+      }
+      diffuseColor *= sampledDiffuseColor;`);
   };
-  m.userData.bob = bob.value;
+  m.userData.bob = bob.value; m.userData.walk = walk.value;
+}
+// where the legs are in a stride picture: hip height, hip centre and how far the feet are apart (texture space)
+const legCache = new Map();
+function legInfo(t) {
+  if (legCache.has(t)) return legCache.get(t);
+  const im = t.image, w = im.width, h = im.height, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx2 = cv.getContext('2d'); cx2.drawImage(im, 0, 0);
+  const a = cx2.getImageData(0, 0, w, h).data;
+  const row = y => { let x0 = w, x1 = -1, sum = 0, n = 0;
+    for (let i = 0; i < w; i++) if (a[(y * w + i) * 4 + 3] > 127) { x0 = Math.min(x0, i); x1 = Math.max(x1, i); sum += i; n++; }
+    return { x0, x1, mid: n ? sum / n : w / 2, n }; };
+  let mid = 0, n = 0, f0 = w, f1 = -1;
+  for (let y = Math.round(h * 0.5); y < Math.round(h * 0.6); y++) { const r = row(y); if (r.n) { mid += r.mid; n++; } }   // hips: 40-50 % up
+  for (let y = Math.round(h * 0.93); y < h; y++) { const r = row(y); if (r.n) { f0 = Math.min(f0, r.x0); f1 = Math.max(f1, r.x1); } } // feet
+  const L = { hip: 0.46, c: (n ? mid / n : w / 2) / w, D: Math.max(0, (f1 - f0) * 0.5 - h * 0.08) / w };
+  legCache.set(t, L); return L;
 }
 function sprite(t, heightWorld, { dim = DIM, bob = false, upp } = {}) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5 }));
@@ -449,7 +478,13 @@ export function showFighter(v, s) {
   setSprite(v.m, v.P[s.frame] || v.P.idle);
   // attack pictures are wider than the body: push them forward so the body stays where it stood
   const off = REACH[s.frame] ? s.face * (v.m.userData.w - v.P.idle.image.width * v.m.userData.upp) * 0.4 : 0;
-  v.m.position.set(s.x + off, s.y, 0); v.m.scale.x = s.face; v.m.rotation.z = s.rot || 0;
+  let lift = 0;
+  const wk = v.m.userData.walk;
+  if ((s.frame === 'walk' || s.frame === 'walk2') && !still) {
+    const L = legInfo(v.m.material.map), k = Math.abs(Math.sin((s.st || 0) / WALK_STEP * Math.PI));
+    wk.set(k * 0.9, L.hip, L.c, L.D); lift = 0.08 * k;       // the legs pass under the body, which rises a little
+  } else wk.x = 0;
+  v.m.position.set(s.x + off, s.y + lift, 0); v.m.scale.x = s.face; v.m.rotation.z = s.rot || 0;
   v.frame = s.frame; v.flash = s.flash; v.zap = s.zap; v.glitch = s.glitch || 0; v.moving = s.moving;
 }
 const ALT = new THREE.Color(0.62, 0.74, 0.95);
