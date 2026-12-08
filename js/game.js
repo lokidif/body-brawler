@@ -1,8 +1,9 @@
-// Zoombrawl rules: two of four fighters, player 1 against the computer or a friend online.
+// Zoombrawl rules: two of eight fighters, player 1 against the computer or a friend online.
 // Fixed 60 Hz steps in world units (2 units = 1 m). world.js draws, this file decides.
 // Online is host-authoritative: the host simulates and sends snapshots, the guest only sends input and draws.
-import * as W from './world.js?v=12';
-import { initPose } from './pose.js?v=7';
+import * as W from './world.js?v=13';
+import { initPose } from './pose.js?v=8';
+import * as S from './sound.js?v=1';
 
 const $ = id => document.getElementById(id);
 const FH = W.FH, STEP = 1000 / 60;
@@ -15,6 +16,11 @@ const CHARS = {
   hollis: { name: 'HOLLIS', walk: 4.0, power: 1.15, chrome: 0.5, hack: 3, idle: { hz: 0.55, dip: 0.011, sway: 0.005 } },
   rix:    { name: 'RIX',    walk: 4.6, power: 1.0,  chrome: 1,   hack: 3, idle: { hz: 1.1, dip: 0.013, sway: 0.006 } },
   luxe:   { name: 'LUXE',   walk: 4.3, power: 1.0,  chrome: 1.5, hack: 3, idle: { hz: 0.8, dip: 0.01, sway: 0.007 } },
+  // h: drawn a little taller or shorter than the others (the rules keep everyone the same size)
+  kruemel:{ name: 'KRÜMEL',  walk: 3.7, power: 1.12, chrome: 1.6, hack: 3, idle: { hz: 2.2, dip: 0.006, sway: 0.004, h: 1.04 } },  // a machine: hacks hold long on him
+  oma:    { name: 'OMA WOK', walk: 4.4, power: 1.05, chrome: 1.1, hack: 3, idle: { hz: 0.7, dip: 0.012, sway: 0.008, h: 0.88 } },
+  kanal:  { name: 'KANAL-9', walk: 4.5, power: 0.95, chrome: 0.7, hack: 2, idle: { hz: 1.3, dip: 0.014, sway: 0.006, h: 1.04 } },  // a broadcaster: cheap hacks
+  regent: { name: 'REGENT',  walk: 4.7, power: 1.1,  chrome: 1,   hack: 3, idle: { hz: 0.5, dip: 0.008, sway: 0.003, h: 1.02 } },
 };
 const IDS = Object.keys(CHARS);
 const MOVES = {
@@ -30,6 +36,10 @@ const SHOT = {
   hollis: { speed: 0.5, dmg: 9 },                // crossbow bolt: fast
   rix:    { speed: 0.28, dmg: 10, launch: 4 },   // chrome-fist shockwave: knocks away
   luxe:   { speed: 0.26, dmg: 7, wide: true },   // sonic ring: too big to duck under
+  kruemel:{ speed: 0.24, dmg: 8, launch: 3 },    // a robot vacuum thrown like a disc: slow, knocks away
+  oma:    { speed: 0.32, dmg: 9 },               // a scalding dumpling flung from the wok
+  kanal:  { speed: 0.4, dmg: 7, wide: true },    // a tall wave of TV static: too big to duck under
+  regent: { speed: 0.46, dmg: 10 },              // a golden energy blast: fast and hard
 };
 const ULT = { speed: 0.42, dmg: 24 };
 const HACKS = { left: ['short', 'KURZSCHLUSS'], up: ['glitch', 'GLITCH'], right: ['blackout', 'BLACKOUT'] };
@@ -41,7 +51,7 @@ const DIFF = {
 // the gym: one move after the other against a dummy; done() says when the player has managed it
 // b: the body gesture, key / pad / tap: keyboard, controller, touch buttons; seq: the stick-figure poses that show it; foe: the dummy punches
 const LESSONS = [
-  { t: 'LAUFEN', b: 'Zur Seite lehnen, mal links, mal rechts', key: 'A / D', pad: 'Stick', tap: '◀ ▶', seq: ['leanL', 'leanR'], done: g => g.moved > 4 },
+  { t: 'LAUFEN', b: 'Einen Schritt zur Seite gehen, mal links, mal rechts. Stehen bleiben stoppt', key: 'A / D', pad: 'Stick', tap: '◀ ▶', seq: ['leanL', 'leanR'], done: g => g.moved > 4 },
   { t: 'SCHLAG', b: 'Einen Arm schnell nach vorn strecken', key: 'J', pad: 'X', tap: 'SCHLAG', seq: ['guard', 'punch'], done: () => P.state === 'punch' },
   { t: 'TRITT', b: 'Ein Knie hoch bis auf Hüfthöhe', key: 'K', pad: 'A', tap: 'TRITT', seq: ['stand', 'kick'], done: () => P.state === 'kick' },
   { t: 'BLOCK', b: 'Beide Hände vors Gesicht. Der Dummy schlägt jetzt zu!', key: 'L halten', pad: 'RB', tap: 'BLOCK halten', seq: ['stand', 'block'], foe: true, done: g => g.blocked },
@@ -102,17 +112,18 @@ function emit(e) {
   if (events.length > 40) events.shift();
   play(e);
 }
-function play(e) {
-  if (e.k === 'hit') W.fx.hit(e.x, e.y, e.dir, e.by, e.heavy);
-  else if (e.k === 'block') W.fx.block(e.x, e.y, e.dir);
-  else if (e.k === 'land') W.fx.land(e.x, e.hard);
-  else if (e.k === 'prop') W.propHit(e.i, e.dir, e.broke);
-  else if (e.k === 'fire') W.fx.fire(e.x, e.y, e.dir, e.by, e.big);
-  else if (e.k === 'clash') W.fx.clash(e.x, e.y);
-  else if (e.k === 'grab') W.fx.grab(e.x, e.y);
-  else if (e.k === 'ult') W.fx.ult(e.x, e.by);
-  else if (e.k === 'hack') W.fx.hack(e.x, e.y, e.by);
-  else if (e.k === 'call') showCall(e.text, e.slot);
+function play(e) {                                  // runs on the host and, from the snapshots, on the guest
+  if (e.k === 'hit') { W.fx.hit(e.x, e.y, e.dir, e.by, e.heavy); S.sfx('hit', e); }
+  else if (e.k === 'block') { W.fx.block(e.x, e.y, e.dir); S.sfx('block'); }
+  else if (e.k === 'land') { W.fx.land(e.x, e.hard); S.sfx('land', e); }
+  else if (e.k === 'prop') { W.propHit(e.i, e.dir, e.broke); S.sfx('prop', e); }
+  else if (e.k === 'fire') { W.fx.fire(e.x, e.y, e.dir, e.by, e.big); S.sfx('fire', e); }
+  else if (e.k === 'clash') { W.fx.clash(e.x, e.y); S.sfx('clash'); }
+  else if (e.k === 'grab') { W.fx.grab(e.x, e.y); S.sfx('grab'); }
+  else if (e.k === 'ult') { W.fx.ult(e.x, e.by); S.sfx('ult'); }
+  else if (e.k === 'hack') { W.fx.hack(e.x, e.y, e.by); S.sfx('hack'); }
+  else if (e.k === 'swing' || e.k === 'jump') S.sfx(e.k, e);
+  else if (e.k === 'call') { showCall(e.text, e.slot); if (e.text === 'RAM VOLL') S.sfx('ramfull'); else if (e.text === 'ZU WENIG RAM') S.sfx('noram'); }
 }
 
 // ---------- one fighter, one step ----------
@@ -149,7 +160,7 @@ function update(f, o, c, mul) {
     case 'throw': return throwing(f, o, c);
     case 'hack': return hacking(f, o, raw);
     case 'jump': case 'airkick': {
-      if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceNear(f, o); }
+      if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceNear(f, o); emit({ k: 'swing', heavy: true }); }
       if (f.state === 'airkick') { const m = MOVES.airkick; if (f.t >= m.act[0] && f.t <= m.act[1] && !f.hitDone) strike(f, o, m); }
       f.vy -= GRAV; f.y += f.vy; f.x += f.vx; keepNear(f, o);
       if (f.y <= 0) { f.y = 0; f.vy = f.vx = 0; setState(f, 'idle'); emit({ k: 'land', x: f.x, hard: false }); }
@@ -169,7 +180,7 @@ function update(f, o, c, mul) {
     emit({ k: 'hack', x: f.x, y: FH * 0.9, by: f.ch }); return;
   }
   if (c.throw || (c.special && canGrab(f, o))) { faceFoe(f, o); setState(f, 'grab'); return; }
-  if (c.jump) { setState(f, 'jump'); f.air = false; f.vy = JUMP; f.vx = want * sp * 1.1; if (go) f.face = go; return; }
+  if (c.jump) { emit({ k: 'jump' }); setState(f, 'jump'); f.air = false; f.vy = JUMP; f.vx = want * sp * 1.1; if (go) f.face = go; return; }
   if (c.special && f.cool <= 0 && !shots.some(s => s.o === f.slot)) {
     if (f.ram < SPECIAL_COST) { call(f, 'ZU WENIG RAM'); f.cool = 40; }
     else { f.ram -= SPECIAL_COST; faceFoe(f, o); setState(f, 'special'); f.cool = 34; return; }
@@ -177,7 +188,7 @@ function update(f, o, c, mul) {
   if ((c.punch || c.kick) && f.cool <= 0) {
     const low = c.duck || f.state === 'duck';
     const k = c.kick ? (low ? 'sweep' : 'kick') : (low ? 'cpunch' : 'punch');
-    faceNear(f, o); setState(f, k); f.cool = MOVES[k].dur + 4; return;
+    faceNear(f, o); setState(f, k); f.cool = MOVES[k].dur + 4; emit({ k: 'swing', heavy: !!c.kick }); return;
   }
   // facing follows the feet and stays put afterwards; only attacks and the block turn toward the foe
   if (c.block) { if (f.state !== 'block') setState(f, 'block'); faceFoe(f, o); return; }
@@ -497,8 +508,10 @@ addEventListener('keydown', e => {
   if (KEYS[k]) keys[KEYS[k]] = latch[KEYS[k]] = true;
   if (!e.repeat) {
     if (TAPS[k]) keys[TAPS[k]] = true;
-    if (k === 'enter' && isOver()) restart();
+    if (postShown && postKey(k)) { e.preventDefault(); return; }
     if (k === 'escape' && mode !== 'menu') showMenu();
+    if (k === 'm') soundCycle();
+    if (k === 'f') toggleFs();
     if (k === 'n') skipLesson();
   }
   if (mode !== 'menu' && (k === ' ' || k.startsWith('arrow'))) e.preventDefault();
@@ -521,7 +534,7 @@ document.querySelectorAll('#pad [data-h], #pad [data-t]').forEach(b => {
 });
 // Xbox layout: X punch, A kick, B special, Y or LB throw, RB block, LT hack (stick picks), RT ultimate, up jumps
 const padPrev = [];
-let padUp = false;
+let padUp = false, padNav = 0;
 function pollPad() {
   const gp = [...(navigator.getGamepads?.() || [])].find(g => g && g.connected);
   if (!gp) { pad.left = pad.right = pad.up = pad.block = pad.duck = false; return; }
@@ -531,10 +544,14 @@ function pollPad() {
   if (pad.up && !padUp) pad.jump = true;
   padUp = pad.up;
   const edge = (i, fn) => { const now = b(i); if (now && !padPrev[i]) fn(); padPrev[i] = now; };
-  edge(2, () => (pad.punch = true)); edge(0, () => (pad.kick = true)); edge(1, () => (pad.special = true));
+  edge(2, () => (pad.punch = true)); edge(0, () => (postShown ? postPick() : (pad.kick = true))); edge(1, () => (pad.special = true));
+  edge(12, () => postShown && postMove(-1)); edge(13, () => postShown && postMove(1));
+  const nav = ay < -0.6 ? -1 : ay > 0.6 ? 1 : 0;      // the stick moves through the menu after the match too
+  if (postShown && nav && nav !== padNav) postMove(nav);
+  padNav = nav;
   edge(3, () => (pad.throw = true)); edge(4, () => (pad.throw = true));
   edge(6, () => (pad.hack = true)); edge(7, () => (pad.ult = true));
-  edge(9, () => { if (mode === 'menu') startCpu('normal'); else if (isOver()) restart(); });
+  edge(9, () => { if (mode === 'menu') startCpu('normal'); else if (postShown) postPick(); });
   edge(8, () => { if (mode !== 'menu') showMenu(); });
 }
 
@@ -713,7 +730,83 @@ document.querySelectorAll('[data-d]').forEach(b => (b.onclick = () => startCpu(b
 $('gymBtn').onclick = startGym;
 $('gymSkip').onclick = skipLesson;
 $('padMenu').onclick = () => { if (mode !== 'menu') showMenu(); };
-box.addEventListener('pointerdown', e => { if (mode !== 'menu' && isOver() && !e.target.closest('button')) restart(); });   // tap = play again
+
+// ---------- after the match: a small menu instead of starting over at once ----------
+// it comes up once the winner has struck a pose; keys, stick, taps or holding both hands up (camera) pick
+const post = $('post'), postBtns = [$('postAgain'), $('postNext'), $('postMenu')];
+let postT = 0, postShown = false, postHold = false, postSel = 0;
+function postMark() { postBtns.forEach((b, i) => { b.classList.toggle('sel', i === postSel); b.style.setProperty('--k', 0); }); }
+function postMove(d) {
+  S.sfx('move');
+  const live = postBtns.filter(b => !b.hidden);
+  postSel = postBtns.indexOf(live[(live.indexOf(postBtns[postSel]) + d + live.length) % live.length]); postMark();
+}
+function postPick(i = postSel) { postBtns[i].click(); }
+function postKey(k) {
+  if (k === 'arrowup' || k === 'w') postMove(-1);
+  else if (k === 'arrowdown' || k === 's') postMove(1);
+  else if (k === 'enter' || k === ' ' || k === 'j') postPick();
+  else return false;
+  return true;
+}
+function setPost(v) {
+  if (v === postShown) return;
+  postShown = v; post.hidden = !v; box.classList.toggle('post', v);
+  if (!v) return;
+  document.activeElement?.blur();
+  const me = mode === 'guest' ? 1 : 0, w = mode === 'guest' ? gs?.w || [0, 0] : wins, res = $('postRes');
+  res.textContent = lost ? 'VERBINDUNG WEG' : w[me] > w[1 - me] ? 'SIEG' : w[me] < w[1 - me] ? 'NIEDERLAGE' : 'UNENTSCHIEDEN';
+  res.classList.toggle('lose', !lost && w[me] < w[1 - me]);
+  $('postWin').textContent = (mode === 'guest' ? gs?.sub : sub) || '';
+  $('postAgain').hidden = lost || (mode === 'host' && !net.conn?.open);
+  $('postNext').hidden = mode !== 'cpu';
+  postSel = postBtns.findIndex(b => !b.hidden); postMark();
+  $('postHint').textContent = TOUCH ? 'ANTIPPEN ZUM WÄHLEN' : '↑ ↓ UND ENTER · CONTROLLER: STEUERKREUZ UND A · KAMERA: BEIDE HÄNDE HOCH HALTEN = NOCHMAL';
+}
+let jingle = 'win';
+const THEME = { plaza: 'street', roof: 'roof', market: 'market', sakura: 'sakura' };
+function postTick(dt) {                              // called every frame from the loop
+  const done = mode !== 'menu' && mode !== 'gym' && isOver();
+  if (!done) postHold = false;
+  if (done && postT === 0) {                         // the match just ended: a fanfare or a sad little tune
+    const me = mode === 'guest' ? 1 : 0, w = mode === 'guest' ? gs?.w || [0, 0] : wins;
+    jingle = w[me] > w[1 - me] ? 'win' : 'lose';
+  }
+  postT = done ? postT + dt : 0;
+  setPost(done && postT > 2.4 && !postHold);
+  // music: the menu tune in the menus, each stage its own fight tune, the jingle when the match is decided
+  S.music(mode === 'menu' ? 'menu' : done ? (postT < 5.5 ? jingle : 'menu') : THEME[STAGES[stageIdx][0]] || 'street');
+}
+function postHands(k) { if (postShown) postBtns[0].style.setProperty('--k', Math.min(1, k).toFixed(2)); }
+$('postAgain').onclick = () => { postHold = true; setPost(false); restart(); };
+$('postMenu').onclick = () => { setPost(false); showMenu(); };
+$('postNext').onclick = () => {                       // a new opponent on the next stage
+  postHold = true; setPost(false);
+  const others = IDS.filter(x => x !== myChar && x !== cpuChar);
+  pickChar(2, others[Math.random() * others.length | 0] || cpuChar);
+  stageBtn.onclick();
+};
+// sound: browsers only start audio after a tap or key; every button click blips (not the touch pad)
+const sndBtn = $('sndBtn'), SND = ['TON: AUS', 'TON: NUR EFFEKTE', 'TON: MUSIK + EFFEKTE'];
+function soundCycle() { S.unlock(); sndBtn.textContent = SND[S.cycle()]; S.sfx('pick'); }
+sndBtn.textContent = SND[S.getLevel()];
+sndBtn.onclick = soundCycle;
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => S.unlock(), { capture: true });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b && b !== sndBtn && !b.closest('#pad')) S.sfx('pick'); });
+// full screen (F or the menu button) and the help panel (the ? button; remembered)
+const fsBtn = $('fsBtn'), FS = document.documentElement;
+function toggleFs() {
+  const req = FS.requestFullscreen || FS.webkitRequestFullscreen, exit = document.exitFullscreen || document.webkitExitFullscreen;
+  if (document.fullscreenElement || document.webkitFullscreenElement) exit.call(document);
+  else if (req) req.call(FS).catch(() => document.body.classList.toggle('fs'));
+  else document.body.classList.toggle('fs');          // iPhone: no API, just the layout
+}
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => document.body.classList.toggle('fs', !!(document.fullscreenElement || document.webkitFullscreenElement)));
+fsBtn.onclick = toggleFs;
+const sideBtn = $('sideBtn');
+function showSide(v) { document.body.classList.toggle('noside', !v); sideBtn.setAttribute('aria-expanded', String(v)); sideBtn.textContent = v ? '×' : '?'; try { localStorage.setItem('zb.side', v ? '1' : '0'); } catch (e) { /* private mode */ } }
+sideBtn.onclick = () => showSide(document.body.classList.contains('noside'));
+try { if (localStorage.getItem('zb.side') === '0') showSide(false); } catch (e) { /* private mode */ }
 $('host').onclick = hostRoom;
 $('join').onclick = () => joinRoom($('code').value);
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom($('code').value); });
@@ -827,9 +920,12 @@ function hud(a, b, tm, m, s, mt, ov, hk, dt) {
   winPips(mode === 'guest' ? gs?.w || [0, 0] : wins);
   gymHud();
   const text = mt > 0 ? m : '';
-  if (text !== shownMsg) { shownMsg = text; H.msg.textContent = text; H.msg.classList.remove('pop'); void H.msg.offsetWidth; if (text) H.msg.classList.add('pop'); }
+  if (text !== shownMsg) {
+    shownMsg = text; H.msg.textContent = text; H.msg.classList.remove('pop'); void H.msg.offsetWidth; if (text) H.msg.classList.add('pop');
+    const say = text.startsWith('RUNDE') ? 'round' : { 'FIGHT!': 'fight', 'K.O.': 'ko', 'ZEIT!': 'time' }[text];
+    if (say) S.sfx(say);
+  }
   H.sub.textContent = ov ? s : '';
-  H.hint.textContent = !isOver() ? '' : TOUCH ? 'TIPPEN = NOCHMAL   MENÜ-KNOPF = MENÜ' : 'HÄNDE HOCH · ENTER · START = NOCHMAL   ESC = MENÜ';
   if (callT > 0 && (callT -= dt) <= 0) H.call.textContent = '';
   const me = mode === 'guest' ? 1 : 0, on = net.conn?.open;
   H.hackMenu.hidden = hk !== me;                   // only the hacker sees the three choices
@@ -843,7 +939,8 @@ function hud(a, b, tm, m, s, mt, ov, hk, dt) {
 }
 
 // ---------- start ----------
-await W.preload(IDS);
+await W.preload([...new Set([myChar, cpuChar])]);   // the rest load in the background
+W.preload(IDS);
 const slots = [await W.makeSlot(myChar, CHARS[myChar].idle), await W.makeSlot(cpuChar, CHARS[cpuChar].idle)];
 const flyW = [0, 0];
 let dressed = '';
@@ -857,7 +954,7 @@ function dressSlots(a, b) {                          // put the right characters
 reset();
 await loadStage(STAGES[0][0]);
 pickChar(1, myChar);
-initPose({ button: [$('camBtn'), $('camMenu')], status: [$('status'), $('camInfo')], meter: $('meter'), video: $('cam'), overlay: $('overlay'), out: poseIn, hooks: { isOver, restart } });
+initPose({ button: [$('camBtn'), $('camMenu')], status: [$('status'), $('camInfo')], meter: $('meter'), video: $('cam'), overlay: $('overlay'), out: poseIn, hooks: { isOver: () => postShown, restart: () => postPick(0), hold: postHands } });
 document.body.classList.add('ready');
 window.zb = { get P() { return P; }, get C() { return C; }, get props() { return props; }, get shots() { return shots; }, get mode() { return mode; }, get over() { return over; }, get steps() { return steps; } }; // for testing in the console
 
@@ -877,6 +974,7 @@ function loop(now) {
     else if (gs) hud(a, b, gs.tm, gs.msg, gs.sub, gs.mt, gs.over, hk, dt);
     else hud(a, b, 99, 'VERBINDE…', '', 1, false, -1, dt);
   } else if (mode !== 'menu') hud(a, b, timer, msg, sub, msgT, over, hk, dt);
+  postTick(dt);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

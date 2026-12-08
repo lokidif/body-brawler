@@ -25,7 +25,8 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
   const og = overlay.getContext('2d'), btns = [].concat(button), stats = [].concat(status);
   const say = t => stats.forEach(s => (s.textContent = t));
   let landmarker = null, on = false, busy = false, lastTs = -1, lastVt = -1, cpu = false, fails = 0, prev = null;
-  let punchS = 0, kickS = 0, sweepS = 0, blockS = 0, specialS = 0, templeT = 0, crossT = 0, baseHipY = null, baseLeg = 0, handsUpT = 0, baseX = 0.5;
+  let punchS = 0, kickS = 0, sweepS = 0, blockS = 0, specialS = 0, templeT = 0, crossT = 0, baseHipY = null, baseLeg = 0, handsUpT = 0;
+  let homeX = null, bodyX = null, lastT = 0, stillT = 0;
   const armed = { punch: true, kick: true, sweep: true, jump: true, special: true };
 
   async function makeLandmarker() {
@@ -64,7 +65,7 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
       stream.getTracks().forEach(t => t.stop()); busy = false;
       say('Das Pose-Modell ging nicht: ' + (e.message || e)); return;
     }
-    on = true; busy = false;
+    on = true; busy = false; document.body.classList.add('cam');
     btns.forEach(b => { b.textContent = 'KAMERA LÄUFT'; b.disabled = true; });
     say('Kamera läuft. Ganzer Körper ins Bild, 2–3 m Abstand.');
     loop();
@@ -133,11 +134,20 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
     const crossed = lm[15].y < head && lm[16].y < head && Math.sign(lm[15].x - lm[16].x) !== Math.sign(lm[11].x - lm[12].x);
     crossT = crossed ? crossT + 1 : 0;
 
-    // stepping sideways, measured from where the player usually stands (not the middle of the picture), with a gap
-    // between starting and stopping so the walk does not flicker on and off at the edge
-    const lean = baseX - midX, on = 0.085, off = 0.05;   // the image is mirrored for the player
+    // stepping sideways: the fighter walks while the player moves away from where they last stood still, and stops
+    // as soon as they stand still again, wherever that is in the room (no need to walk back to a middle spot).
+    // Measured in shoulder widths (same feel near or far from the camera), mostly from the hips, which a punch
+    // or a lean of the upper body barely moves, with a wide gap between starting and stopping.
+    const now = performance.now() / 1000, dt = Math.min(0.2, now - lastT || 0.033); lastT = now;
+    const hipsSeen = Math.min(lm[23].visibility ?? 1, lm[24].visibility ?? 1) > 0.5;
+    const x = hipsSeen ? hipX * 0.7 + midX * 0.3 : midX;
+    if (bodyX === null) bodyX = homeX = x;
+    const speed = Math.abs(x - bodyX) / sw / dt;      // shoulder widths per second, from the smoothed body position
+    bodyX += (x - bodyX) * 0.5;
+    stillT = speed < 0.7 ? stillT + dt : 0;
+    if (stillT > 0.22) homeX = bodyX;                  // stood still for a moment: this is the new resting spot
+    const lean = (homeX - bodyX) / sw, on = 0.6, off = 0.3;   // the image is mirrored for the player
     out.left = out.left ? lean < -off : lean < -on; out.right = out.right ? lean > off : lean > on;
-    if (Math.abs(lean) < off) baseX += (midX - baseX) * 0.02;   // standing still: slowly learn the resting spot
     if (temple) for (const w of [15, 16]) {        // pointing sideways with the free hand also picks a hack
       const s = w === 15 ? 11 : 12, dx = (lm[w].x - lm[s].x) / sw;
       if (dx < -1.2) out.right = true; if (dx > 1.2) out.left = true;
@@ -157,8 +167,10 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
     if (rise > 0.35 && armed.jump && !duck) { out.jump = true; armed.jump = false; }
     if (rise < 0.15) armed.jump = true;
 
-    if (hooks.isOver() && lm[15].y < lm[0].y && lm[16].y < lm[0].y) { if (++handsUpT > 20) { hooks.restart(); handsUpT = 0; } }
+    // after the match: both hands held up over the head for about a second and a half picks "again" (a quick cheer does not)
+    if (hooks.isOver() && lm[15].y < lm[0].y && lm[16].y < lm[0].y) { if (++handsUpT > 45) { hooks.restart(); handsUpT = 0; } }
     else handsUpT = 0;
+    hooks.hold?.(handsUpT / 45);
     prev = lm.map(q => ({ x: q.x, y: q.y }));
     const st = out.label = templeT > 0 ? 'HACK' : crossT > 0 ? 'ULTIMATE' : out.block ? 'BLOCK' : out.duck ? (sweepS > 0.6 ? 'FEGER' : punchS > 0.45 ? 'TIEFSCHLAG' : 'DUCKEN') : specialS > 0.5 ? 'SPECIAL' : kickS > 0.6 ? 'TRITT' : punchS > 0.45 ? 'SCHLAG' : out.left || out.right ? 'LAUFEN' : 'BEREIT';
     meter.innerHTML = `SCHLAG <b>${punchS * 100 | 0}%</b> · TRITT <b>${kickS * 100 | 0}%</b> · BLOCK <b>${blockS * 100 | 0}%</b><br>${st}`;

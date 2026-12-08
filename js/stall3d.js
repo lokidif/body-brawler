@@ -5,12 +5,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const PPU = 14;                                          // texels per world unit, about the scene's pixel grid
+export const PPU = 14;                                          // texels per world unit, about the scene's pixel grid
 let seed = 7;
-const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-const rr = (a, b) => a + rand() * (b - a);
+export const setSeed = s => { seed = s; };
+export const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+export const rr = (a, b) => a + rand() * (b - a);
 
-function ctex(w, h, draw, repeat = false) {
+export function ctex(w, h, draw, repeat = false) {
   const c = document.createElement('canvas'); c.width = Math.max(4, Math.round(w * PPU)); c.height = Math.max(4, Math.round(h * PPU));
   const x = c.getContext('2d'); x.imageSmoothingEnabled = false; draw(x, c.width, c.height);
   const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
@@ -18,7 +19,7 @@ function ctex(w, h, draw, repeat = false) {
   return t;
 }
 // canvas colours stay in sRGB (the texture is marked sRGB), so scale the hex channels directly
-const shade = (hex, k) => `rgb(${Math.min(255, ((hex >> 16) & 255) * k) | 0},${Math.min(255, ((hex >> 8) & 255) * k) | 0},${Math.min(255, (hex & 255) * k) | 0})`;
+export const shade = (hex, k) => `rgb(${Math.min(255, ((hex >> 16) & 255) * k) | 0},${Math.min(255, ((hex >> 8) & 255) * k) | 0},${Math.min(255, (hex & 255) * k) | 0})`;
 function glyphs(x, text, cx, cy, size, color, vertical = false) {
   x.font = `bold ${size}px "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = color;
   if (!vertical) { x.fillText(text, cx, cy); return; }
@@ -87,9 +88,9 @@ const THEMES = {
   tea:    { wood: 0x5a2a30, roof: 0x3a2a3a, cloth: 0xf0a0c0, ink: '#5a1030', noren: ['抹', '茶'], sign: '茶屋', signFg: '#ffe8f4', signBg: '#a0105a',
             lantern: 0xff6aa8, lglyph: '桜', light: 0xffb0d0, slip: '#ffe6ee', inside: 'tea', neon: 0xff5ab0 },
 };
-const lam = (o) => new THREE.MeshLambertMaterial(o);
-const glow = (color, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), fog: false });
-function boxM(g, w, h, d, mat, x, y, z) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; }
+export const lam = (o) => new THREE.MeshLambertMaterial(o);
+export const glow = (color, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), fog: false });
+export function boxM(g, w, h, d, mat, x, y, z) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; }
 
 // returns { g, lights, beams, pools, steam, update(dt, time, wind) }; local frame: floor at y 0, front toward +z
 export function makeStall(kind, s = 1) {
@@ -217,13 +218,13 @@ export function makeStall(kind, s = 1) {
 // ---------- rooftop structures ----------
 // a thin beam between two points
 const UP = new THREE.Vector3(0, 1, 0);
-function strut(g, a, b, t, mat) {
+export function strut(g, a, b, t, mat) {
   const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), m = new THREE.Mesh(new THREE.BoxGeometry(t, A.distanceTo(B), t), mat);
   m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(UP, B.clone().sub(A).normalize()); g.add(m); return m;
 }
 // the steel of the big rooftop builds never moves: fold it into one mesh per colour, so it costs a few draw calls
 // (twice over, with the wet-floor mirror) instead of a hundred
-function bake(g) {
+export function bake(g) {
   const sets = new Map();
   for (const m of [...g.children]) {
     const mt = m.material;

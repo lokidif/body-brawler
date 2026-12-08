@@ -13,7 +13,8 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 var(--text)}
 #wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;align-items:flex-start;padding:16px}
-#stageBox{position:relative;width:min(1120px,100%,calc((100vh - 32px)*16/9));aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden;container-type:inline-size;isolation:isolate}
+#main{--below:190px;display:flex;flex-direction:column;gap:12px;align-items:center;width:min(1120px,100%,calc((100vh - 32px - var(--below))*16/9))}
+#stageBox{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden;container-type:inline-size;isolation:isolate}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block}
 .vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(0,0,0,.6))}
 /* ---------- HUD ---------- */
@@ -109,9 +110,9 @@ button.gym{background:var(--teal);border-color:var(--teal);color:#04171a}
 #menu .lbl{margin:.3cqw 0 0;font-size:clamp(12px,1.35cqw,15px);color:var(--mute)}
 .picks{display:flex;gap:4cqw;justify-content:center;flex-wrap:wrap}
 .pick{display:flex;flex-direction:column;align-items:center;gap:.5cqw}
-.pick .row{gap:.8cqw}
-button.ch{min-height:0;padding:.3cqw;background:rgba(7,9,13,.6);border:.2cqw solid #3a4a57;display:flex;flex-direction:column;align-items:center;gap:.2cqw;font:700 clamp(10px,1.1cqw,14px) var(--disp)}
-button.ch img{width:clamp(40px,6.4cqw,84px);aspect-ratio:1;object-fit:cover;display:block;border-radius:2px;image-rendering:pixelated}
+.pick .row{display:grid;grid-template-columns:repeat(4,auto);gap:.6cqw}
+button.ch{min-height:0;padding:.25cqw;background:rgba(7,9,13,.6);border:.2cqw solid #3a4a57;display:flex;flex-direction:column;align-items:center;gap:.15cqw;font:700 clamp(9px,1cqw,13px) var(--disp)}
+button.ch img{width:clamp(34px,5.4cqw,72px);aspect-ratio:1;object-fit:cover;display:block;border-radius:2px;image-rendering:pixelated}
 button.ch[aria-pressed="true"]{border-color:var(--teal);box-shadow:0 0 1.2cqw rgba(54,226,207,.6);background:rgba(10,40,44,.8)}
 .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 button{font:700 clamp(13px,1.45cqw,16px) var(--disp);letter-spacing:.06em;min-height:44px;padding:10px 18px;border-radius:4px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer}
@@ -127,12 +128,29 @@ input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 #link{margin:0;font:12px var(--px);color:var(--teal);word-break:break-all;user-select:all}
 #loading{margin:0;font:12px var(--px);color:var(--mute)}
 .ready #loading{display:none}
-/* ---------- side panel ---------- */
-#side{display:flex;flex-direction:column;gap:12px;width:min(300px,100%)}
-#side button{width:100%}
-#status{margin:0;font-size:13px;color:var(--sod);line-height:1.45}
-#camBox{position:relative;width:100%;aspect-ratio:4/3;background:var(--panel);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+/* ---------- camera row under the stage: you see yourself while you play ---------- */
+#camRow{display:flex;gap:12px;width:100%;align-items:flex-start}
+#camBox{position:relative;width:min(236px,38%);aspect-ratio:4/3;flex:none;background:var(--panel);border:1px solid var(--line);border-radius:4px;overflow:hidden}
 #cam,#overlay{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1);object-fit:cover}
+.camLbl{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:11px var(--px);color:var(--mute);letter-spacing:.14em;white-space:nowrap}
+body.cam .camLbl{display:none}
+#camSide{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0}
+#camSide button{align-self:flex-start}
+#status{margin:0;font-size:13px;color:var(--sod);line-height:1.45}
+/* ---------- help panel: folds away with the ? button, the stage then takes the room ---------- */
+#side{display:flex;flex-direction:column;gap:12px;width:min(300px,100%)}
+#sideBtn{position:fixed;right:10px;top:10px;z-index:7;width:36px;height:36px;min-height:0;padding:0;border-radius:50%;font:700 16px var(--disp);
+  background:rgba(14,19,26,.82);border:1px solid #3a4a57;color:var(--ink)}
+body.noside #side{display:none}
+/* ---------- full screen: only the stage, the camera small in the corner ---------- */
+body.fs{background:#000}
+body.fs #wrap{padding:0;gap:0;min-height:100vh;align-items:center}
+body.fs #main{width:min(100vw,calc(100vh*16/9))!important;gap:0}
+body.fs #stageBox{border-radius:0}
+body.fs #side,body.fs #sideBtn,body.fs #rot,body.fs #camSide{display:none}
+body.fs #camRow{position:fixed;left:10px;bottom:10px;width:min(220px,28vw);z-index:6;opacity:.9;pointer-events:none}
+body.fs #camBox{width:100%;border-color:rgba(54,226,207,.5)}
+body.fs:not(.cam) #camRow{display:none}
 .meter{font:11px/1.9 var(--px);background:var(--panel);padding:8px 10px;border:1px solid var(--line);border-radius:4px}
 .meter b{color:var(--teal);font-weight:400}
 .help{font-size:13px;line-height:1.5;color:var(--mute)}
@@ -141,31 +159,50 @@ input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 .help dt{font-weight:600;color:var(--ink)}
 .help dd{margin:0}
 kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radius:3px;background:var(--panel);color:var(--ink)}
-@media (min-width:1000px){#wrap{flex-wrap:nowrap}#side{flex:none;width:300px}#stageBox{width:min(1280px,calc(100vw - 348px),calc((100vh - 32px)*16/9))}}
+@media (min-width:1000px){#wrap{flex-wrap:nowrap}#side{flex:none;width:300px}#main{width:min(1280px,calc(100vw - 348px),calc((100vh - 32px - var(--below))*16/9))}
+  body.noside #main{width:min(1280px,calc(100vw - 32px),calc((100vh - 32px - var(--below))*16/9))}}
 /* phones: the menu gets the whole screen height instead of a thin 16:9 strip; a fight fills the height in landscape */
 @media (max-width:700px),(max-height:500px){
   #wrap{padding:0;gap:10px}
+  #main{--below:0px;width:100%}
   #stageBox{border-radius:0}
   body.inmenu #stageBox{aspect-ratio:auto;width:100%;height:100vh;height:100svh}
   #menu{gap:8px;padding:12px}
   #menu button:not(.ch){padding:8px 12px}
   #menu .tag{display:none}
   #side{padding:0 12px 16px}
+  #camRow{padding:0 10px}
+  #camBox{width:min(160px,36%)}
 }
 @media (max-height:500px) and (orientation:landscape){
   #menu{gap:5px}
   #menu h1{font-size:34px}
-  body:not(.inmenu) #stageBox{width:min(100vw,calc(100vh*16/9));width:min(100vw,calc(100svh*16/9))}
+  body:not(.inmenu) #main{width:min(100vw,calc(100vh*16/9));width:min(100vw,calc(100svh*16/9))}
   body.fight #pad{position:fixed;left:0;right:0;bottom:6px;z-index:5;pointer-events:none;padding:0 6px}
   #pad .dir,#pad .act{pointer-events:auto;opacity:.82}
   #pad .dir{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,40px)}
   #pad .act{grid-template-columns:repeat(2,56px);grid-auto-rows:36px;gap:4px}
 }
-@media (prefers-reduced-motion:reduce){#msg.pop{animation:none}}
+/* ---------- after the match: what next ---------- */
+#post{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.1cqw;text-align:center;padding:2cqw;
+  background:radial-gradient(ellipse at 50% 50%,rgba(7,9,13,.86),rgba(7,9,13,.5) 75%);animation:postIn .35s ease-out}
+#post[hidden]{display:none}
+#post .res{margin:0;font:700 clamp(12px,1.6cqw,20px) var(--px);letter-spacing:.24em;color:var(--teal)}
+#post .res.lose{color:var(--red)}
+#post h2{margin:0 0 1.2cqw;font:700 clamp(22px,4.6cqw,60px)/1 var(--disp);color:#fff;text-shadow:.3cqw .3cqw 0 var(--red),0 0 2.4cqw rgba(255,61,90,.55)}
+#post .col{display:flex;flex-direction:column;gap:.9cqw;width:min(70%,24em)}
+#post button{position:relative;overflow:hidden}
+#post button.sel{outline:3px solid var(--teal);outline-offset:2px;box-shadow:0 0 1.6cqw rgba(54,226,207,.5)}
+#post button i{position:absolute;left:0;bottom:0;height:max(3px,.35cqw);width:calc(var(--k,0) * 100%);background:var(--teal)}
+#post .hint{margin:.4cqw 0 0;font:clamp(9px,1.05cqw,13px)/1.5 var(--px);color:#8ffcf0}
+#stageBox.post #msg,#stageBox.post #sub,#stageBox.post #hint,#stageBox.post #call{visibility:hidden}
+@keyframes postIn{from{opacity:0;transform:scale(1.04)}}
+@media (prefers-reduced-motion:reduce){#msg.pop{animation:none}#post{animation:none}}
 </style>
 </head>
 <body class="inmenu">
 <main id="wrap">
+  <div id="main">
   <div id="stageBox">
     <canvas id="gl" aria-label="Kampfbühne"></canvas>
     <div class="vig"></div>
@@ -189,12 +226,20 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
           <button type="button" class="ch" data-p1="hollis" aria-pressed="false"><img src="assets/zb/pt_hollis.jpg" alt="">HOLLIS</button>
           <button type="button" class="ch" data-p1="rix" aria-pressed="false"><img src="assets/zb/pt_rix.jpg" alt="">RIX</button>
           <button type="button" class="ch" data-p1="luxe" aria-pressed="false"><img src="assets/zb/pt_luxe.jpg" alt="">LUXE</button>
+          <button type="button" class="ch" data-p1="kruemel" aria-pressed="false"><img src="assets/zb/pt_kruemel.jpg" alt="">KRÜMEL</button>
+          <button type="button" class="ch" data-p1="oma" aria-pressed="false"><img src="assets/zb/pt_oma.jpg" alt="">OMA WOK</button>
+          <button type="button" class="ch" data-p1="kanal" aria-pressed="false"><img src="assets/zb/pt_kanal.jpg" alt="">KANAL-9</button>
+          <button type="button" class="ch" data-p1="regent" aria-pressed="false"><img src="assets/zb/pt_regent.jpg" alt="">REGENT</button>
         </div></div>
         <div class="pick"><p class="lbl">Gegner (CPU)</p><div class="row" role="group" aria-label="Gegner gegen den Computer">
           <button type="button" class="ch" data-p2="nova" aria-pressed="false"><img src="assets/zb/pt_nova.jpg" alt="">NOVA</button>
           <button type="button" class="ch" data-p2="hollis" aria-pressed="false"><img src="assets/zb/pt_hollis.jpg" alt="">HOLLIS</button>
           <button type="button" class="ch" data-p2="rix" aria-pressed="false"><img src="assets/zb/pt_rix.jpg" alt="">RIX</button>
           <button type="button" class="ch" data-p2="luxe" aria-pressed="false"><img src="assets/zb/pt_luxe.jpg" alt="">LUXE</button>
+          <button type="button" class="ch" data-p2="kruemel" aria-pressed="false"><img src="assets/zb/pt_kruemel.jpg" alt="">KRÜMEL</button>
+          <button type="button" class="ch" data-p2="oma" aria-pressed="false"><img src="assets/zb/pt_oma.jpg" alt="">OMA WOK</button>
+          <button type="button" class="ch" data-p2="kanal" aria-pressed="false"><img src="assets/zb/pt_kanal.jpg" alt="">KANAL-9</button>
+          <button type="button" class="ch" data-p2="regent" aria-pressed="false"><img src="assets/zb/pt_regent.jpg" alt="">REGENT</button>
         </div></div>
       </div>
       <p class="lbl">Erst üben, dann gegen den Computer</p>
@@ -210,10 +255,20 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
         <input id="code" maxlength="5" placeholder="CODE" aria-label="Raumcode" autocomplete="off" spellcheck="false">
         <button type="button" class="ghost" id="join">BEITRETEN</button>
       </div>
-      <div class="row"><button type="button" class="ghost" id="stageBtn">STAGE: NEON-PLAZA</button><button type="button" class="ghost" id="camMenu">KAMERA STARTEN</button></div>
+      <div class="row"><button type="button" class="ghost" id="stageBtn">STAGE: NEON-PLAZA</button><button type="button" class="ghost" id="camMenu">KAMERA STARTEN</button><button type="button" class="ghost" id="sndBtn">TON: MUSIK + EFFEKTE</button><button type="button" class="ghost" id="fsBtn">VOLLBILD</button></div>
       <p id="camInfo" aria-live="polite"></p>
       <p id="netInfo" aria-live="polite"></p>
       <p id="link"></p>
+    </div>
+    <div id="post" hidden>
+      <p class="res" id="postRes"></p>
+      <h2 id="postWin"></h2>
+      <div class="col" role="group" aria-label="Wie geht es weiter?">
+        <button type="button" id="postAgain">NOCHMAL<i></i></button>
+        <button type="button" class="ghost" id="postNext">NÄCHSTER GEGNER<i></i></button>
+        <button type="button" class="ghost" id="postMenu">MENÜ<i></i></button>
+      </div>
+      <p class="hint" id="postHint"></p>
     </div>
   </div>
   <div id="pad" aria-label="Touch-Steuerung">
@@ -221,11 +276,16 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
     <div class="act"><button type="button" data-t="punch">SCHLAG</button><button type="button" data-t="kick">TRITT</button><button type="button" data-h="block">BLOCK</button><button type="button" data-t="special">SPEZIAL</button><button type="button" data-t="throw">WURF</button><button type="button" data-t="hack">HACK</button><button type="button" data-t="ult">ULTI</button><button type="button" id="padMenu">MENÜ</button></div>
   </div>
   <p id="rot">Handy quer halten, dann wird das Bild größer.</p>
+  <div id="camRow">
+    <div id="camBox"><video id="cam" playsinline muted></video><canvas id="overlay"></canvas><span class="camLbl">KAMERA AUS</span></div>
+    <div id="camSide">
+      <button type="button" id="camBtn">KAMERA STARTEN</button>
+      <p id="status">Ohne Kamera geht es mit Tastatur, Controller oder (am Handy) mit Touch-Knöpfen.</p>
+      <div class="meter" id="meter">SCHLAG <b>0%</b> · TRITT <b>0%</b> · BLOCK <b>0%</b><br>BEREIT</div>
+    </div>
+  </div>
+  </div>
   <aside id="side">
-    <button type="button" id="camBtn">KAMERA STARTEN</button>
-    <p id="status">Ohne Kamera geht es mit Tastatur, Controller oder (am Handy) mit Touch-Knöpfen.</p>
-    <div id="camBox"><video id="cam" playsinline muted></video><canvas id="overlay"></canvas></div>
-    <div class="meter" id="meter">SCHLAG <b>0%</b> · TRITT <b>0%</b> · BLOCK <b>0%</b><br>BEREIT</div>
     <div class="help">
       <h2>KÖRPER</h2>
       <dl>
@@ -234,25 +294,26 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
         <dt>Block</dt><dd>beide Hände vors Gesicht</dd>
         <dt>Ducken</dt><dd>in die Knie gehen, Schläge gehen drüber; geduckt schlagen trifft tief, geduckt treten fegt die Beine weg</dd>
         <dt>Sprung</dt><dd>hochspringen</dd>
-        <dt>Laufen</dt><dd>zur Seite lehnen</dd>
+        <dt>Laufen</dt><dd>einen Schritt zur Seite gehen; stehen bleiben stoppt</dd>
         <dt>Special</dt><dd>beide Hände nach vorn stoßen: Fernangriff, kostet eine RAM-Zelle</dd>
         <dt>Werfen</dt><dd>dasselbe in der Nähe des Gegners: packen und werfen, zur Seite lehnen gibt die Richtung</dd>
         <dt>Hack</dt><dd>Finger an die Schläfe halten, dann mit der anderen Hand nach links, oben oder rechts zeigen</dd>
         <dt>Ultimate</dt><dd>Arme über dem Kopf kreuzen, wenn die RAM-Leiste voll ist</dd>
-        <dt>Neustart</dt><dd>beide Hände über den Kopf</dd>
+        <dt>Nach dem Match</dt><dd>beide Hände über den Kopf halten: nochmal</dd>
       </dl>
       <p style="margin:6px 0 0">Ganzer Körper im Bild, 2–3 m Abstand.</p>
       <h2>TASTATUR</h2>
-      <p style="margin:0"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> laufen · <kbd>J</kbd> Schlag · <kbd>K</kbd> Tritt · <kbd>L</kbd> Block · <kbd>S</kbd>/<kbd>↓</kbd> Ducken (dabei <kbd>J</kbd>/<kbd>K</kbd>: Tiefschlag/Feger) · <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Leertaste</kbd> Sprung · <kbd>U</kbd> Special · <kbd>I</kbd> Werfen · <kbd>H</kbd> Hack, dann <kbd>A</kbd>/<kbd>W</kbd>/<kbd>D</kbd> wählen · <kbd>O</kbd> Ultimate · <kbd>Enter</kbd> Neustart · <kbd>Esc</kbd> Menü</p>
+      <p style="margin:0"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> laufen · <kbd>J</kbd> Schlag · <kbd>K</kbd> Tritt · <kbd>L</kbd> Block · <kbd>S</kbd>/<kbd>↓</kbd> Ducken (dabei <kbd>J</kbd>/<kbd>K</kbd>: Tiefschlag/Feger) · <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Leertaste</kbd> Sprung · <kbd>U</kbd> Special · <kbd>I</kbd> Werfen · <kbd>H</kbd> Hack, dann <kbd>A</kbd>/<kbd>W</kbd>/<kbd>D</kbd> wählen · <kbd>O</kbd> Ultimate · <kbd>Enter</kbd> Auswahl nach dem Match · <kbd>Esc</kbd> Menü · <kbd>M</kbd> Ton an/aus · <kbd>F</kbd> Vollbild</p>
       <h2>CONTROLLER</h2>
-      <p style="margin:0">Stick oder Steuerkreuz laufen, oben springen, unten ducken (dabei X/A: Tiefschlag/Feger) · X Schlag · A Tritt · B Special · Y/LB Werfen · RB Block · LT Hack, Stick wählt · RT Ultimate · Start Neustart</p>
+      <p style="margin:0">Stick oder Steuerkreuz laufen, oben springen, unten ducken (dabei X/A: Tiefschlag/Feger) · X Schlag · A Tritt · B Special · Y/LB Werfen · RB Block · LT Hack, Stick wählt · RT Ultimate · nach dem Match: Steuerkreuz und A</p>
       <h2>RAM</h2>
-      <p style="margin:0">Die sechs Zellen unter dem Lebensbalken laden sich durch Treffer, Blocks und kaputte Objekte. Ein Hack kostet 3 Zellen (Nova 2), die Ultimate alle 6. Hacks halten bei Hollis halb so lange, bei Luxe länger.</p>
+      <p style="margin:0">Die sechs Zellen unter dem Lebensbalken laden sich durch Treffer, Blocks und kaputte Objekte. Ein Hack kostet 3 Zellen (Nova und Kanal-9 nur 2), die Ultimate alle 6. Hacks halten bei Hollis halb so lange, bei Luxe und Krümel länger.</p>
       <p style="margin:8px 0 0">Tipp: Wirf oder tritt den Gegner in Kisten, Stromkästen und Getränkeautomaten.</p>
     </div>
   </aside>
+  <button type="button" id="sideBtn" aria-expanded="true" aria-controls="side" title="Hilfe ein- und ausklappen">?</button>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="js/game.js?v=20"></script>
+<script type="module" src="js/game.js?v=22"></script>
 </body>
 </html>

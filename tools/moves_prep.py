@@ -2,6 +2,8 @@
 python moves_prep.py <raw.png> <id> <name,name,...>
   one name per figure, left to right; '-' skips a figure, a trailing ':m' mirrors it (pose drawn facing left).
 The first figure (a guard stance) is scaled to 0.95 x the idle height, the rest keep that scale.
+Env: F=<factor> sets the scale directly; H=<pixels> scales the first figure to that height (new fighters without a
+storyboard idle); OUT=<dir> writes elsewhere.
 Writes ../assets/zb/<id>_<name>.png
 """
 import os, sys
@@ -39,8 +41,9 @@ def crop(m):
     return Image.fromarray(np.dstack([im[y0:y1, x0:x1], m[y0:y1, x0:x1] * 255]).astype(np.uint8), 'RGBA')
 
 frames = [crop(figs[i]) for i in big]
-idle_h = Image.open(f"../storyboard/img/{os.environ.get('IDLE', cid)}_idle.png").height
-f = float(os.environ['F']) if os.environ.get('F') else idle_h * 0.95 / frames[0].height
+if os.environ.get('F'): f = float(os.environ['F'])
+elif os.environ.get('H'): f = float(os.environ['H']) / frames[0].height
+else: f = Image.open(f"../storyboard/img/{os.environ.get('IDLE', cid)}_idle.png").height * 0.95 / frames[0].height
 print('scale', round(f, 4))
 out = []
 for fr in frames:

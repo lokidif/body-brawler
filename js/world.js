@@ -11,7 +11,8 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { ASSETS } from './stages.js?v=2';
 import { shared as softU, softScene, SoftPass, RaysPass, beam, clearBeams, mist, bokeh, pool, petals, updateSoft } from './atmos.js?v=1';
-import { makeStall, makeSignBack, makeMast } from './stall3d.js?v=2';
+import { makeStall, makeSignBack, makeMast } from './stall3d.js?v=3';
+import { makePlant, makeHolo, makeBlimp, makeDrone, makeBirds } from './life.js?v=1';
 const VER = 'v8';                                      // bump with every published asset change
 
 const box = document.getElementById('stageBox');
@@ -63,6 +64,10 @@ const LAYOUT = {
     beams: [[-17.9, 8.9, -4.1, 2.4, 0xbfe2ff, 0.3], [3.4, 8.9, -4.1, 2.4, 0xbfe2ff, 0.3]],
     pools: [[-17.9, -2.6, 3.2, 1.6, 0x9fd0ff, 0.35], [3.4, -2.6, 3.2, 1.6, 0x9fd0ff, 0.35]],
     mist: 0x4a7a9a, bokeh: [0xff9a3c, 0x36e2cf, 0xffe0b0],
+    // life: plants [kind, x, y, z, size], holograms besides the dragon, a blimp, drones (life.js)
+    plants: [['pot', 7.6, 0, -2.9, 0.9], ['pot', 14.6, 0, -2.9, 1.1], ['bush', -30, 0, -3.5, 1.2], ['bush', 30, 0, -3.5, 1.0], ['pot', -12.6, 0, -3.2, 0.8],
+             ['hang', 8.4, 4.5, -2.2, 1.6], ['hang', 13.6, 4.5, -2.2, 1.3], ['hang', -20, 6.0, 10.4, 2.4], ['hang', 12, 6.1, 10.4, 2.2], ['hang', 33, 5.9, 10.4, 2.5]],
+    holos: ['koi'], blimp: true, drones: 3, birds: [5, 2.15],
   },
   roof: {
     W: 64, fog: 0x170f0c, sky: 0x1a100d, railZ: -5.2, front: 9, edge: 'facade', strip: 0xff4a3a,
@@ -75,6 +80,9 @@ const LAYOUT = {
     rays: [{ p: [-4, 7.8, -13.5], c: [1, 0.3, 0.75], r: 0.14, k: 0.45 }, { p: [27.5, 9, -20], c: [1, 0.45, 0.4], r: 0.15, k: 1.1 },
            { p: [-29, 9, -20], c: [0.5, 0.85, 1], r: 0.14, k: 1 }],
     beams: [], pools: [], mist: 0x8a4a3a, bokeh: [0xff4a3a, 0xffa050, 0xffe0c0],
+    plants: [['pot', 5.3, 0, -2.9, 1.0], ['pot', 11.7, 0, -2.9, 0.8], ['bush', -21.5, 0, -3.3, 0.9], ['pot', 21, 0, -3.5, 1.2], ['pot', -11, 0, -3.3, 0.9],
+             ['hang', 5.9, 4.5, -2.2, 1.4], ['hang', -3, 6.0, 10.4, 2.3], ['hang', 24, 5.9, 10.4, 2.4]],
+    holos: ['jelly'], blimp: true, drones: 3, birds: [4, 1.95],
   },
   market: {
     W: 64, fog: 0x170c14, sky: 0x1a0d18, railZ: -5.8, front: 16, edge: null, train: true,
@@ -87,6 +95,10 @@ const LAYOUT = {
            { p: [3, 9, -16], c: [1, 0.6, 0.3], r: 0.12, k: 0.8 }],
     beams: [], pools: [[-26.6, -2.8, 2.6, 1.4, 0xff7a30, 0.4], [13.6, -2.8, 2.6, 1.4, 0xff7a30, 0.4]],
     mist: 0x7a3a6a, bokeh: [0xff3da0, 0xffb020, 0x36e2cf],
+    plants: [['pot', -22.3, 0, -2.9, 0.9], ['pot', 3.3, 0, -2.9, 1.0], ['pot', 9.7, 0, -2.9, 0.8], ['pot', 25, 0, -3.0, 1.1], ['pot', -15.7, 0, -2.9, 0.7],
+             ['hang', -27, 6.6, -4.0, 2.8], ['hang', 14, 6.6, -4.0, 2.4], ['hang', -19 + 3.1, 4.5, -2.2, 1.5], ['hang', 28 - 3.1, 4.5, -2.2, 1.3],
+             ['hang', -8, 6.0, 10.4, 2.4], ['hang', 20, 5.9, 10.4, 2.1]],
+    holos: ['koi'], drones: 4, birds: [3, 6.3],
   },
   // shrine terrace above the city: a huge blossoming tree behind the wall, the moon behind it, petals instead of rain
   sakura: {
@@ -101,6 +113,9 @@ const LAYOUT = {
     beams: [], pools: [[-14, -3.4, 1.8, 1.1, 0xffb070, 0.4], [8, -3.4, 1.8, 1.1, 0xffb070, 0.4], [27.5, -2.8, 2.8, 1.4, 0xff4fd8, 0.35]],
     petalFrom: [[0, 11.5, -12, 9.5, 3.5], [-29, 6.5, -7.4, 3.5, 2], [33, 6.5, -7.2, 3.5, 2]],
     mist: 0x9a4a7a, bokeh: [0xffb0d0, 0xff5ab0, 0xbfe6ff],
+    plants: [['bush', -29, 0, -4.3, 1.3], ['bush', 33, 0, -4.3, 1.1], ['pot', -24.7, 0, -2.9, 0.9], ['pot', -18.3, 0, -2.9, 0.9], ['bush', 0, 0, -4.5, 1.6],
+             ['pot', 25, 0, -3.1, 0.8], ['bush', 18, 0, -4.4, 0.8], ['hang', -14, 6.0, 10.4, 2.2], ['hang', 16, 5.9, 10.4, 2.4]],
+    holos: ['koi'], drones: 2, birds: [5, 2.25],
   },
 };
 
@@ -172,7 +187,7 @@ function blobShadow(w) {
 }
 
 // ---------- 3D flying cars ----------
-function makeCar(paint, scale) {
+function makeCar(paint, scale, patrol = false) {
   const g = new THREE.Group();
   const metal = new THREE.MeshStandardMaterial({ color: paint, roughness: 0.35, metalness: 0.7 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0b0f14, roughness: 0.8 });
@@ -191,15 +206,24 @@ function makeCar(paint, scale) {
     new THREE.MeshBasicMaterial({ color: 0xfff1c4, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   beam.rotation.x = -Math.PI / 2; beam.position.set(0, -0.1, 5.1);
   g.add(body, nose, cab, ...pods, ...glow, ...hl, tl, beam);
+  if (patrol) {                                       // a patrol car: red and blue strobes, a searchlight sweeping the ground
+    const red = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.2), new THREE.MeshBasicMaterial({ color: 0xff2030 })), blue = red.clone();
+    blue.material = new THREE.MeshBasicMaterial({ color: 0x3060ff }); red.position.set(-0.22, 0.6, 0); blue.position.set(0.22, 0.6, 0);
+    const search = new THREE.Mesh(new THREE.ConeGeometry(1.1, 10, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xe8f0ff, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+    search.geometry.translate(0, -5, 0); search.position.set(0, -0.3, 0.3);
+    g.add(red, blue, search); g.userData.patrol = { red, blue, search };
+  }
   g.scale.setScalar(scale);
   scene.add(g);
   return g;
 }
 const cars = [];
-function lane(points, speed, paint, scale, offset = 0) {
+function lane(points, speed, paint, scale, offset = 0, patrol = false) {
   const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
-  cars.push({ car: makeCar(paint, scale), curve, speed, t: offset });
+  cars.push({ car: makeCar(paint, scale, patrol), curve, speed, t: offset });
 }
+const searchPool = pool(softScene, 0, -3, 3.2, 1.5, 0xdfe8ff, 0.55);   // where the patrol car's searchlight hits the walkway
 function updateCars(dt) {
   for (const c of cars) {
     c.t = (((c.t + dt * c.speed) % 1) + 1) % 1;
@@ -207,6 +231,14 @@ function updateCars(dt) {
     c.car.position.copy(p);
     if (c.t < 0.998) c.car.lookAt(q);
     c.car.rotateZ(Math.sin(c.t * 9) * 0.04);
+    const pt = c.car.userData.patrol;
+    if (pt) {
+      const on = Math.floor(time * 7) % 2; pt.red.material.color.setRGB(on ? 4 : 0.3, 0.1, 0.15); pt.blue.material.color.setRGB(0.1, 0.2, on ? 0.4 : 4);
+      pt.search.rotation.z = Math.sin(time * 0.6) * 0.42; pt.search.rotation.x = Math.sin(time * 0.37) * 0.2;
+      const low = p.y < 12;                           // the light pool on the ground follows the beam while the car is low over the walkway
+      searchPool.visible = low; searchPool.position.x = p.x - Math.sin(pt.search.rotation.z) * p.y * 1.1; searchPool.position.z = -3 + Math.sin(pt.search.rotation.x) * 4;
+      searchPool.material.uniforms.uK.value = low ? 0.55 * (0.7 + 0.3 * Math.sin(time * 2)) : 0;
+    }
   }
 }
 lane([[-160, 20, -95], [-40, 18, -88], [60, 21, -92], [160, 19, -86]], 0.02, 0x2a3140, 2.2, 0.0);
@@ -214,6 +246,7 @@ lane([[160, 24, -100], [40, 22, -90], [-60, 23, -96], [-160, 21, -98]], 0.018, 0
 lane([[120, 28, -110], [40, 16, -60], [0, 10, -28], [-30, 8.5, -16], [-120, 9, -14]], 0.035, 0xd97a1f, 1.5, 0.2);
 lane([[-120, 8, -11], [-20, 7.4, -9], [30, 8.2, -10], [120, 9, -12]], 0.04, 0x1f4a7a, 1.2, 0.65);
 lane([[-160, 13, -55], [0, 14, -50], [160, 13, -52]], 0.025, 0x40303a, 1.6, 0.35);
+lane([[-170, 24, -40], [-60, 11, -16], [0, 8.8, -12.5], [50, 9.2, -13], [170, 22, -38]], 0.012, 0x1a2230, 1.3, 0.1, true);   // the patrol car, low and slow
 
 // ---------- steam (soft, it is vapour) ----------
 function softTex() {
@@ -273,7 +306,8 @@ const DUST = [C(0.2, 0.22, 0.25), C(0.14, 0.16, 0.18)];
 const GLASS = [0x9fd8e8, 0x5aa8c0, 0xd8f4ff].map(h => new THREE.Color(h));
 const CANS = [0xe03a5a, 0x2bd0c0, 0xf0c040, 0x7a5cff, 0xf4f4f4].map(h => new THREE.Color(h));
 const NEON = [C(2.2, 0.4, 1.8), C(0.4, 2.0, 2.2)];
-const PAL = { nova: CYAN, hollis: HOT, rix: [C(2.2, 1.9, 1.2), C(2.0, 1.1, 0.3)], luxe: [C(2.2, 0.4, 1.9), C(1.6, 0.8, 2.2)] };
+const PAL = { nova: CYAN, hollis: HOT, rix: [C(2.2, 1.9, 1.2), C(2.0, 1.1, 0.3)], luxe: [C(2.2, 0.4, 1.9), C(1.6, 0.8, 2.2)],
+  kruemel: [C(0.4, 2.2, 2.4), C(1.8, 1.9, 2.0)], oma: [C(2.6, 1.2, 0.3), C(2.4, 2.0, 1.2)], kanal: [C(0.5, 2.4, 0.6), C(1.9, 1.9, 1.9)], regent: [C(2.8, 2.1, 0.5), C(2.6, 1.5, 0.3)] };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
 function emit(kind, p, v, color, life, grav = 22, drag = 0) {
@@ -470,7 +504,7 @@ export async function makeSlot(id, idle) {
 export async function setChar(v, id, idle, alt = false) {
   const P = await loadSet(id);
   v.id = id; v.P = P; v.idle = idle; v.alt = alt;
-  v.m.userData.upp = FH / P.idle.image.height; fit(v.m, P.idle);
+  v.m.userData.upp = FH * (idle?.h || 1) / P.idle.image.height; fit(v.m, P.idle);
 }
 export const flyWidth = v => v.P.fly.image.width * v.m.userData.upp;
 // s: { x, y, face, frame, rot, flash, zap, glitch, moving }
@@ -677,6 +711,13 @@ async function buildStage(key) {
     const st = kind === 'sign' ? makeSignBack() : makeMast(); st.g.position.set(x, 0, z); g.add(st.g); S.stalls.push(st);
     if (kind === 'sign') { pool(sg, x, C.railZ + 1.4, 8, 1.4, 0xff3fb0, 0.14); S.spriteLights.push({ x, r: 9, k: 0.06, c: new THREE.Color(1, 0.25, 0.7) }); }
   }
+  // life: plants, more holograms, the blimp, drones (each updates itself every frame)
+  S.life = [];
+  (C.plants || []).forEach(([kind, x, y, z, s], i) => { const p = makePlant(kind, s, 11 + i * 7); p.g.position.set(x, y, z); g.add(p.g); S.life.push(p); });
+  (C.holos || []).forEach((kind, i) => { const h = makeHolo(kind, 5 + i); h.g.position.z = -30 - i * 4; g.add(h.g); S.life.push(h); });
+  if (C.blimp) { const b = makeBlimp(); g.add(b.g); S.life.push(b); }
+  for (let i = 0; i < (C.drones || 0); i++) { const d = makeDrone(i, { y: [4.5, 8], z: [-7, -14], x: C.W / 2 - 4 }); g.add(d.g); S.life.push(d); }
+  if (C.birds) { const b = makeBirds(C.birds[0], C.birds[1], C.railZ + 0.3, C.W); g.add(b.g); S.life.push(b); }
   for (const [x, top, z, r, c, k] of C.beams || []) {
     beam(sg, [x, top, z], [x, 0.05, z + 1.4], r, c, k); S.spriteLights.push({ x, r: 3.5, k: 0.12, c: new THREE.Color(c) });
   }
@@ -828,6 +869,10 @@ const SHOT_LOOK = {
   hollis: () => new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.09), new THREE.MeshBasicMaterial({ color: C(3.2, 1.4, 0.35), fog: false })), // crossbow bolt
   rix:    () => new THREE.Mesh(new THREE.CircleGeometry(0.34, 10), new THREE.MeshBasicMaterial({ color: C(2.8, 2.3, 1.5), fog: false })),  // chrome-fist shockwave
   luxe:   () => new THREE.Mesh(new THREE.RingGeometry(0.32, 0.5, 18), new THREE.MeshBasicMaterial({ color: C(2.8, 0.5, 2.4), fog: false, side: THREE.DoubleSide })), // sonic ring
+  kruemel:() => new THREE.Mesh(new THREE.CircleGeometry(0.42, 14), new THREE.MeshBasicMaterial({ color: C(1.7, 2.2, 2.3), fog: false })),   // a spinning robot vacuum
+  oma:    () => new THREE.Mesh(new THREE.CircleGeometry(0.26, 8), new THREE.MeshBasicMaterial({ color: C(2.7, 2.2, 1.5), fog: false })),    // scalding dumpling
+  kanal:  () => new THREE.Mesh(new THREE.PlaneGeometry(0.3, 1.7), new THREE.MeshBasicMaterial({ color: C(0.8, 2.7, 0.9), fog: false })),    // a wall of TV static
+  regent: () => new THREE.Mesh(new THREE.CircleGeometry(0.4, 14), new THREE.MeshBasicMaterial({ color: C(3.3, 2.5, 0.6), fog: false })),    // golden energy blast
 };
 const shotPool = [];
 let shotList = [];
@@ -840,8 +885,10 @@ export function showShots(list) {
       if (p) { scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); }
       p = shotPool[i] = { ch: s.ch, m: (SHOT_LOOK[s.ch] || SHOT_LOOK.nova)() }; scene.add(p.m);
     }
-    const k = s.big ? 2.6 : 1, wob = s.ch === 'luxe' ? 1 + 0.25 * Math.sin(time * 30 + i) : 1;
+    const k = s.big ? 2.6 : 1, wob = s.ch === 'luxe' ? 1 + 0.25 * Math.sin(time * 30 + i) : s.ch === 'regent' ? 1 + 0.12 * Math.sin(time * 40 + i) : 1;
     p.m.visible = true; p.m.position.set(s.x, s.y, 0.2); p.m.scale.set(k * wob * (s.d || 1), k * wob, 1);
+    if (s.ch === 'kruemel') p.m.scale.y = k * (0.34 + 0.1 * Math.sin(time * 26 + i));          // a disc spinning on its edge
+    if (s.ch === 'kanal') { p.m.scale.x = k * (0.6 + Math.random() * 0.8); p.m.material.color.setRGB(0.6 + Math.random(), 2.2 + Math.random() * 0.6, 0.7 + Math.random()); }
     p.m.rotation.z = s.ch === 'nova' ? Math.PI / 4 + time * 8 : 0;
   });
   for (let i = list.length; i < shotPool.length; i++) shotPool[i].m.visible = false;
@@ -855,7 +902,10 @@ export function frame(dt, camX) {
   if (!still) {
     updateCars(dt); if (!stage.C.weather) updateRain(dt); updateWater(dt);
     if (stage.petals) stage.petals.update(dt, camera.position.x, time, stage.C.railZ - 0.8, stage.C.front);
-    for (const st of stage.stalls) st.update(dt, time, stage.petals ? stage.petals.gust : 0.5);
+    const wind = stage.petals ? stage.petals.gust : 0.5;
+    for (const st of stage.stalls) st.update(dt, time, wind);
+    const fx = views.map(v => v.m.position.x);
+    for (const l of stage.life) l.update(dt, time, camera.position.x, stage.W, wind, fx);
     stage.vents.forEach(v => updateSteam(v, dt, 0.35));
     if (stage.train) {
       const t = stage.train; t.t -= dt;
