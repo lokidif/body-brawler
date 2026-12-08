@@ -9,8 +9,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { ASSETS } from './stages.js?v=1';
-const VER = 'v5';                                      // bump with every published asset change
+import { ASSETS } from './stages.js?v=2';
+import { shared as softU, softScene, SoftPass, RaysPass, beam, clearBeams, mist, bokeh, pool, petals, updateSoft } from './atmos.js?v=1';
+import { makeStall } from './stall3d.js?v=1';
+const VER = 'v6';                                      // bump with every published asset change
 
 const box = document.getElementById('stageBox');
 const canvas = document.getElementById('gl');
@@ -27,6 +29,8 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0b1820, 0.011);
 const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.1, 700);
 camera.position.set(0, CAM_Y, CAM_Z);
+// a dim sky light so the 3D stalls are not black where their own lamps do not reach
+const amb = new THREE.HemisphereLight(0x8a9ab8, 0x1a1418, 1.1); scene.add(amb);
 const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const viewH = z => 2 * (CAM_Z - z) * tan;              // visible height at depth z
 export const halfW = (z = 0) => viewH(z) * camera.aspect / 2;
@@ -43,28 +47,59 @@ const tex = src => {
 };
 
 // ---------- stage layouts: [prop, x, z, mirrored]; breakables stand just behind the fight line ----------
-export const STAGES = [['plaza', 'NEON-PLAZA'], ['roof', 'DACH-NUDELBAR'], ['market', 'NACHTMARKT']];
+export const STAGES = [['plaza', 'NEON-PLAZA'], ['roof', 'DACH-NUDELBAR'], ['market', 'NACHTMARKT'], ['sakura', 'SAKURA-SCHREIN']];
+// stalls: 3D street stalls [kind, x, z]; rays: hidden lights that shine through gaps (see atmos.js);
+// beams: [x, top, z, radius, color, strength] light cones; pools: [x, z, rx, rz, color, strength] light on the floor
 const LAYOUT = {
   plaza: {
     W: 64, fog: 0x0b1820, sky: 0x0d1724, railZ: -5.2, front: 9, edge: 'bridge', strip: 0xff9a3c,
     props: [['tree', -30, -4.4], ['lamp', -17.5, -4.2], ['bench', -12, -3.8], ['tree', -5, -4.6, true],
-            ['lamp', 3, -4.2, true], ['stall', 10.5, -3.9], ['bench', 23, -3.8, true], ['tree', 30, -4.4, true]],
+            ['lamp', 3, -4.2, true], ['bench', 23, -3.8, true], ['tree', 30, -4.4, true]],
+    stalls: [['ramen', 11, -3.8]],
     breakables: [['cab', 6.5], ['cr', -8.5], ['vend', 17], ['cr', 25], ['cab', -21], ['vend', -25]],
-    vents: [[10.5, 4.6, -3.5, 0.8]], drips: [[2.15, -5.0, 0], [0, 9.5, -30]],
+    vents: [], drips: [[2.15, -5.0, 0], [0, 9.5, -30]],
+    rays: [{ p: [-5, 8, -19], c: [0.55, 0.82, 1], r: 0.16, k: 1.2 }, { p: [-30, 8, -19], c: [0.55, 0.82, 1], r: 0.16, k: 1.1 },
+           { p: [30, 8, -19], c: [1, 0.6, 0.35], r: 0.16, k: 1.1 }, { p: [16, 10, -30], c: [1, 0.35, 0.8], r: 0.1, k: 0.7 }],
+    beams: [[-17.9, 8.9, -4.1, 2.4, 0xbfe2ff, 0.3], [3.4, 8.9, -4.1, 2.4, 0xbfe2ff, 0.3]],
+    pools: [[-17.9, -2.6, 3.2, 1.6, 0x9fd0ff, 0.35], [3.4, -2.6, 3.2, 1.6, 0x9fd0ff, 0.35]],
+    mist: 0x4a7a9a, bokeh: [0xff9a3c, 0x36e2cf, 0xffe0b0],
   },
   roof: {
     W: 64, fog: 0x170f0c, sky: 0x1a100d, railZ: -5.2, front: 9, edge: 'facade', strip: 0xff4a3a,
-    props: [['dish', -29, -4.4], ['shed', -21.5, -4.2], ['ac', -14, -3.9], ['tank', -6, -4.5], ['bar', 8.5, -3.9],
+    props: [['dish', -29, -4.4], ['shed', -21.5, -4.2], ['ac', -14, -3.9], ['tank', -6, -4.5],
             ['ac', 17, -3.9, true], ['tank', 23.5, -4.5, true], ['dish', 30, -4.4, true]],
+    stalls: [['bar', 8.5, -3.8]],
     breakables: [['cab', 6.5], ['cr', -9], ['vend', 14], ['cr', 26], ['cab', -24], ['vend', -17]],
-    vents: [[8.5, 4.4, -3.5, 0.8], [-14, 3.8, -3.6, 0.6]], drips: [[1.9, -5.0, 0], [0, 9.5, -30]],
+    vents: [[-14, 3.8, -3.6, 0.6]], drips: [[1.9, -5.0, 0], [0, 9.5, -30]],
+    rays: [{ p: [-6, 7, -20], c: [1, 0.55, 0.3], r: 0.15, k: 1.2 }, { p: [24, 7, -20], c: [1, 0.4, 0.45], r: 0.15, k: 1.1 },
+           { p: [-29, 9, -20], c: [0.5, 0.85, 1], r: 0.14, k: 1 }],
+    beams: [], pools: [], mist: 0x8a4a3a, bokeh: [0xff4a3a, 0xffa050, 0xffe0c0],
   },
   market: {
     W: 64, fog: 0x170c14, sky: 0x1a0d18, railZ: -5.8, front: 16, edge: null, train: true,
-    props: [['lanterns', -27, -4.2], ['tech', -19, -4.0], ['pillar', -11, -4.8], ['food', 7, -4.0], ['lanterns', 14, -4.2, true],
-            ['pillar', 21, -4.8, true], ['tech', 28, -4.0, true], ['barrels', -2, -4.0]],
-    breakables: [['cab', 6.5], ['cr', -8], ['vend', 17], ['cr', 24], ['cab', -22], ['vend', -15]],
-    vents: [[7, 4.2, -3.5, 0.9]], drips: [[5.6, -5.5, 0]],
+    props: [['lanterns', -27, -4.2], ['pillar', -11, -4.8], ['lanterns', 14, -4.2, true],
+            ['pillar', 21, -4.8, true], ['barrels', -2, -4.0]],
+    stalls: [['tech', -19, -3.9], ['grill', 6.5, -3.9], ['ramen', 28, -3.9]],
+    breakables: [['cab', 10.5], ['cr', -8], ['vend', 17], ['cr', 24], ['cab', -24], ['vend', -14]],
+    vents: [], drips: [[5.6, -5.5, 0]],
+    rays: [{ p: [-11, 13, -32], c: [1, 0.35, 0.8], r: 0.15, k: 1.1 }, { p: [21, 13, -32], c: [0.4, 0.9, 1], r: 0.15, k: 1.1 },
+           { p: [3, 9, -16], c: [1, 0.6, 0.3], r: 0.12, k: 0.8 }],
+    beams: [], pools: [[-26.6, -2.8, 2.6, 1.4, 0xff7a30, 0.4], [13.6, -2.8, 2.6, 1.4, 0xff7a30, 0.4]],
+    mist: 0x7a3a6a, bokeh: [0xff3da0, 0xffb020, 0x36e2cf],
+  },
+  // shrine terrace above the city: a huge blossoming tree behind the wall, the moon behind it, petals instead of rain
+  sakura: {
+    W: 64, fog: 0x140c18, sky: 0x0c0a14, railZ: -5.2, front: 9, edge: 'bridge', strip: 0xff5aa0, weather: 'petals', farX: 27, holoY: 16,
+    props: [['tree2', -29, -7.4], ['lantern', -14, -4.3], ['tree', 0, -12], ['lantern', 8, -4.3, true], ['torii', 18, -8.5],
+            ['kiosk', 27.5, -4.1], ['tree2', 33, -7.2, true]],
+    stalls: [['tea', -21.5, -3.8]],
+    breakables: [['cab', 6.5], ['cr', -9], ['vend', 13], ['cr', 24], ['cab', -28], ['vend', -15]],
+    vents: [], drips: [],
+    rays: [{ p: [-51.1, 34.2, -128], c: [0.8, 0.88, 1], r: 0.085, k: 1.05 }, { p: [1, 12, -30], c: [1, 0.55, 0.78], r: 0.2, k: 1.0 },
+           { p: [18, 8, -24], c: [1, 0.3, 0.7], r: 0.12, k: 0.8 }],
+    beams: [], pools: [[-14, -3.4, 1.8, 1.1, 0xffb070, 0.4], [8, -3.4, 1.8, 1.1, 0xffb070, 0.4], [27.5, -2.8, 2.8, 1.4, 0xff4fd8, 0.35]],
+    petalFrom: [[0, 11.5, -12, 9.5, 3.5], [-29, 6.5, -7.4, 3.5, 2], [33, 6.5, -7.2, 3.5, 2]],
+    mist: 0x9a4a7a, bokeh: [0xffb0d0, 0xff5ab0, 0xbfe6ff],
   },
 };
 
@@ -331,7 +366,8 @@ function updateWater(dt) {
 class PixelScenePass extends Pass {
   constructor() {
     super();
-    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+      depthTexture: new THREE.DepthTexture(1, 1) });
     this.quad = new FullScreenQuad(new THREE.MeshBasicMaterial({ map: this.rt.texture }));
   }
   setGrid(w, h) { this.rt.setSize(w, h); }
@@ -360,13 +396,16 @@ const composer = new EffectComposer(renderer);
 const pix = new PixelScenePass();
 const bloom = new UnrealBloomPass(new THREE.Vector2(960, 540), 0.85, 0.55, 0.74);
 const fxPass = new PixelFxPass();
-composer.addPass(pix); composer.addPass(bloom); composer.addPass(fxPass); composer.addPass(new OutputPass());
+// light shafts and the soft scene (beams, mist, pools, bokeh) go over the pixel image, before the bloom
+const rays = new RaysPass(camera, pix.rt.texture), soft = new SoftPass(camera);
+softU.tDepth.value = pix.rt.depthTexture; softU.uNear.value = camera.near; softU.uFar.value = camera.far;
+composer.addPass(pix); composer.addPass(rays); composer.addPass(soft); composer.addPass(bloom); composer.addPass(fxPass); composer.addPass(new OutputPass());
 function resize() {
   const w = box.clientWidth, h = box.clientHeight;
   if (!w || !h) return;
   renderer.setSize(w, h, false); composer.setSize(w, h);
   const ps = Math.max(2, Math.round(w / 400)), gw = (w / ps) | 0, gh = (h / ps) | 0;
-  pix.setGrid(gw, gh); fxPass.setGrid(gw, gh);
+  pix.setGrid(gw, gh); fxPass.setGrid(gw, gh); rays.setGrid(gw, gh); softU.uRes.value.set(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(box); resize();
@@ -423,7 +462,13 @@ function tint(v, time) {
   } else if (v.glitch > 0 && Math.random() > 0.7) {    // glitched: the picture tears sideways and shifts colour
     c.setRGB(Math.random() > 0.5 ? 1.2 : 0.3, 0.3, 1.2);
     v.m.position.x += rnd(-0.25, 0.25);
-  } else if (v.alt) c.copy(ALT); else c.setScalar(DIM);
+  } else {
+    if (v.alt) c.copy(ALT); else c.setScalar(DIM);
+    for (const L of stage?.spriteLights || []) {        // walking past a stall or a lamp warms the fighter up
+      const d = Math.abs(v.m.position.x - L.x), f = d < L.r ? (1 - d / L.r) ** 2 * L.k : 0;
+      if (f > 0) c.r += L.c.r * f, c.g += L.c.g * f, c.b += L.c.b * f;
+    }
+  }
   const b = v.m.userData.bob, on = !still && !v.moving && v.frame === 'idle', w = time * Math.PI * 2 * v.idle.hz + v.phase;
   b.x = on ? v.idle.dip * (1 + Math.sin(w)) : 0; b.y = on ? v.idle.sway * Math.sin(w * 0.5) : 0;
   const hgt = Math.max(0, v.m.position.y), sw = v.m.userData.w * (v.frame === 'down' ? 0.5 : 0.42);
@@ -491,10 +536,12 @@ async function buildStage(key) {
   const need = [A.far.src, A.ground, A.rail.src, ...A.mid.map(m => m.src), ...Object.values(A.props).map(p => p.src)];
   const L = {}; await Promise.all(need.map(async s => { L[s] = await tex(s); }));
   const g = new THREE.Group(), S = { key, C, g, mids: [], breakables: [], vents: [], W: C.W, shadows: views.map(v => v.shadow) };
+  clearBeams();
+  const sg = S.soft = new THREE.Group(); S.spriteLights = []; S.stalls = [];
 
   const fh = viewH(-130) * 1.05;
   const farM = new THREE.Mesh(new THREE.PlaneGeometry(fh * A.far.aspect, fh), new THREE.MeshBasicMaterial({ map: L[A.far.src], fog: false }));
-  farM.material.color.setScalar(0.85); farM.position.set(0, 7, -130); g.add(farM);
+  farM.material.color.setScalar(0.85); farM.position.set(C.farX || 0, 7, -130); g.add(farM);
 
   const mh = 46;                                      // building clusters, repeated (and mirrored) along the stage
   for (let i = -1; i <= 1; i++) {
@@ -580,6 +627,23 @@ async function buildStage(key) {
     const m = new THREE.Mesh(cg, cableM); m.position.z = FZ; m.frustumCulled = false; g.add(m);
   }
   for (const [x, y, z, s] of C.vents) S.vents.push(steamVent(g, new THREE.Vector3(x, y, z), s));
+  // 3D stalls with their own lights, light cones, floor glow and cooking steam
+  for (const [kind, x, z] of C.stalls || []) {
+    const st = makeStall(kind); st.g.position.set(x, 0, z); g.add(st.g); S.stalls.push(st);
+    const at = p => [x + p[0], p[1], z + p[2]];
+    for (const b of st.beams) beam(sg, at(b.from), at(b.to), b.r, b.color, b.k);
+    for (const p of st.pools) pool(sg, x + p.x, z + p.z, p.rx, p.rz, p.color, p.k);
+    for (const [sx, sy, sz, size] of st.steam) S.vents.push(steamVent(g, new THREE.Vector3(x + sx, sy, z + sz), size, 0xffe8d8, 12));
+    const sh = blobShadow(3.6); sh.material.opacity = 0.45; sh.scale.y = 1.1; sh.position.set(x, 0.02, z + 1.6); g.add(sh); S.shadows.push(sh);
+    S.spriteLights.push({ x, r: 5, k: 0.1, c: new THREE.Color(st.theme.light) });
+  }
+  for (const [x, top, z, r, c, k] of C.beams || []) {
+    beam(sg, [x, top, z], [x, 0.05, z + 1.4], r, c, k); S.spriteLights.push({ x, r: 3.5, k: 0.12, c: new THREE.Color(c) });
+  }
+  for (const [x, z, rx, rz, c, k] of C.pools || []) pool(sg, x, z, rx, rz, c, k);
+  if (C.mist) { mist(sg, -8, 3.2, C.mist, 0.16); mist(sg, -28, 9, C.mist, 0.1); mist(sg, 4, 1.4, C.mist, 0.08); }
+  S.bokeh = bokeh(sg, C.bokeh || [0xffffff], 16);
+  if (C.weather === 'petals') S.petals = petals(g, 700, C.petalFrom || []);
   S.holo = hologram(); S.holo.position.set(S.holo.userData.x, C.holoY ?? 13, -34); g.add(S.holo);
   if (C.train) {                                      // night market: a monorail thunders past now and then
     const tr = new THREE.Group(), body = new THREE.MeshBasicMaterial({ color: 0x1b2026 }), win = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.3, 0.8) });
@@ -600,10 +664,14 @@ export async function setStage(key) {
   let done; building = new Promise(r => (done = r));
   try {
     const S = await buildStage(key);
-    if (stage) { scene.remove(stage.g); stage.g.traverse(o => { o.geometry?.dispose(); if (o.material?.map?.isCanvasTexture) o.material.map.dispose(); o.material?.dispose?.(); }); }
-    stage = S; scene.add(S.g); dripLines = S.drips; pieces.length = 0;
+    if (stage) {
+      scene.remove(stage.g); softScene.remove(stage.soft);
+      for (const grp of [stage.g, stage.soft]) grp.traverse(o => { o.geometry?.dispose(); if (o.material?.map?.isCanvasTexture) o.material.map.dispose(); o.material?.dispose?.(); });
+    }
+    stage = S; scene.add(S.g); softScene.add(S.soft); dripLines = S.drips; pieces.length = 0;
     scene.fog.color.set(S.C.fog); scene.background = new THREE.Color(S.C.sky);
-    blackout = 0; camera.position.x = 0;
+    rays.lights = S.C.rays || []; rain.visible = !S.C.weather;
+    blackout = 0; camera.position.x = camPiv = 0;
     return info();
   } finally { building = null; done(); }
 }
@@ -740,12 +808,14 @@ export function showShots(list) {
 }
 
 // ---------- frame: ambient life, effects, camera, render ----------
-let time = 0;
+let time = 0, camPiv = 0, swing = 0;
 export function frame(dt, camX) {
   if (!stage) return;
   time += dt;
   if (!still) {
-    updateCars(dt); updateRain(dt); updateWater(dt);
+    updateCars(dt); if (!stage.C.weather) updateRain(dt); updateWater(dt);
+    if (stage.petals) stage.petals.update(dt, camera.position.x, time, stage.C.railZ - 0.8, stage.C.front);
+    for (const st of stage.stalls) st.update(dt, time, stage.petals ? stage.petals.gust : 0.5);
     stage.vents.forEach(v => updateSteam(v, dt, 0.35));
     if (stage.train) {
       const t = stage.train; t.t -= dt;
@@ -767,19 +837,25 @@ export function frame(dt, camX) {
     ho.material.uniforms.uTime.value = time;
     ho.material.uniforms.uA.value = Math.random() > 0.97 ? 0.25 : 0.75 + 0.1 * Math.sin(time * 9);
   }
-  // camera follows the fight and stops at the stage ends
-  const lim = stage.W / 2 - halfW(), cx = clamp(camX, -lim, lim);
-  camera.position.x += (cx - camera.position.x) * Math.min(1, dt * 4);
-  camera.position.y = CAM_Y + (shake ? (Math.random() - 0.5) * shake : 0);
+  // camera follows the fight and stops at the stage ends; it swings round the fight a little as it moves (lagging
+  // behind, like a camera operator), so near things turn against far ones instead of only sliding
+  const lim = stage.W / 2 - halfW(), cx = clamp(camX, -lim, lim), prev = camPiv;
+  camPiv += (cx - camPiv) * Math.min(1, dt * 4);
+  const vel = dt > 0 ? (camPiv - prev) / dt : 0;
+  swing += (clamp(-vel * 0.016, -0.08, 0.08) - swing) * Math.min(1, dt * 1.4);
+  const th = still ? 0 : swing + 0.024 * Math.sin(time * 0.21) + 0.008 * Math.sin(time * 0.53 + 1);
+  camera.position.set(camPiv + Math.sin(th) * CAM_Z, CAM_Y + (still ? 0 : 0.1 * Math.sin(time * 0.17)) + (shake ? (Math.random() - 0.5) * shake : 0), Math.cos(th) * CAM_Z);
   shake = Math.max(0, shake - dt * 1.5);
-  camera.lookAt(camera.position.x, LOOK_Y, 0);
+  camera.lookAt(camPiv, LOOK_Y, 0);
+  updateSoft(still ? 0 : dt, time, camera.position.x, stage.bokeh);
   // a broken power cabinet makes the neon behind it flicker out for a moment
   let on = blackout > 0 ? (Math.random() > 0.55 ? 1 : 0.25) : (Math.random() > 0.996 ? 0.8 : 1);
   if (blackout > 0) blackout -= dt;
   if (ultDim > 0) { ultDim -= dt; on *= 0.35; }
   for (const m of stage.mids) m.material.color.setScalar(on);
   bloom.strength = ultDim > 0 ? 1.4 : 0.85 * (blackout > 0 ? on : 1);
+  rays.gain = on;
   composer.render();
 }
-export function snapCamera(x) { camera.position.x = x; }
+export function snapCamera(x) { camera.position.x = camPiv = x; }
 updateRain(0);

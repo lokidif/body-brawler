@@ -82,6 +82,15 @@ button.gym{background:var(--teal);border-color:var(--teal);color:#04171a}
 #gymK{font-size:max(9px,1.1cqw);color:var(--sod)}
 #gymSkip{align-self:flex-end;flex:none;min-height:0;padding:.5cqw .9cqw;font:max(9px,1.05cqw) var(--px);letter-spacing:0;background:transparent;border:.2cqw solid #3a4a57;color:var(--mute)}
 #time.word{font-size:2.6cqw;top:3.4cqw}
+#gym.free{flex-wrap:wrap;max-width:78cqw}
+#gym.free .gt{flex:1 1 30cqw}
+#gymList{flex-basis:100%;display:grid;grid-template-columns:repeat(6,1fr);gap:.5cqw}
+#gymList[hidden]{display:none}
+#gymList button{min-height:0;padding:.55cqw .3cqw;font:max(8px,.95cqw)/1.1 var(--px);letter-spacing:0;background:rgba(10,24,28,.85);border:.18cqw solid #2c4a50;color:#9fb7bd;border-radius:2px}
+#gymList button.on{background:var(--sod);border-color:#fff3d6;color:#1a0f00;box-shadow:0 0 1.4cqw rgba(255,177,59,.8)}
+#gymList button.pre{border-color:var(--sod);color:#fff;animation:prepulse .5s steps(2) infinite}
+#gymList button.sel{border-color:var(--teal);color:#fff;background:rgba(20,70,72,.9)}
+@keyframes prepulse{50%{background:rgba(255,177,59,.35)}}
 /* ---------- touch buttons: phones without camera ---------- */
 #pad,#rot{display:none}
 #pad{width:100%;justify-content:space-between;align-items:flex-end;gap:8px;padding:0 8px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -167,7 +176,8 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
       <div id="msg" role="status"></div><div id="sub"></div><div id="hint"></div><div id="call"></div>
       <div id="gym" hidden><canvas id="gymFig" width="100" height="124" aria-hidden="true"></canvas>
         <div class="gt"><span id="gymN"></span><b id="gymT"></b><span id="gymB"></span><span id="gymK"></span></div>
-        <button type="button" id="gymSkip">WEITER ▶</button></div>
+        <button type="button" id="gymSkip">WEITER ▶</button>
+        <div id="gymList" hidden></div></div>
       <div id="hackMenu" hidden><span class="hl">◀ KURZSCHLUSS<small>Gegner 1 s eingefroren</small></span><span class="hu">▲ GLITCH<small>links/rechts vertauscht</small></span><span class="hr">BLACKOUT ▶<small>Bild flackert, CPU wird langsam</small></span></div>
     </div>
     <div id="menu">
@@ -243,6 +253,6 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
   </aside>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="js/game.js?v=15"></script>
+<script type="module" src="js/game.js?v=16"></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
 // Zoombrawl rules: two of four fighters, player 1 against the computer or a friend online.
 // Fixed 60 Hz steps in world units (2 units = 1 m). world.js draws, this file decides.
 // Online is host-authoritative: the host simulates and sends snapshots, the guest only sends input and draws.
-import * as W from './world.js?v=8';
-import { initPose } from './pose.js?v=5';
+import * as W from './world.js?v=9';
+import { initPose } from './pose.js?v=6';
 
 const $ = id => document.getElementById(id);
 const FH = W.FH, STEP = 1000 / 60;
@@ -73,7 +73,7 @@ function reset(full = true) {
   if (full) { wins = [0, 0]; round = 1; props.forEach(p => (p.hits = 0)); W.setProps(props.map(() => 0)); }
   timer = 99; msg = mode === 'gym' ? 'GYM' : 'RUNDE ' + round; sub = ''; msgT = 100; over = false; matchDone = false; overT = 0; winner = null; stop = 0; slow = 0; shots.length = 0;
   ai = {}; aiT = 0; for (const k of SHOTS) pend[k] = false;
-  gym = mode === 'gym' ? { i: 0, t: 0, ok: 0, moved: 0, px: P.x, duckT: 0, blocked: false, dodged: false, hacked: false } : null;
+  gym = mode === 'gym' ? { i: 0, t: 0, ok: 0, moved: 0, px: P.x, duckT: 0, blocked: false, dodged: false, hacked: false, cur: -1, curT: 0, pre: -1, sel: -1, selT: 0 } : null;
   W.snapCamera(0); dressSlots(P.ch, C.ch);
 }
 const lim = () => stageW / 2 - 1.5;
@@ -147,7 +147,7 @@ function update(f, o, c, mul) {
       if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceFoe(f, o); }
       if (f.state === 'airkick') { const m = MOVES.airkick; if (f.t >= m.act[0] && f.t <= m.act[1] && !f.hitDone) strike(f, o, m); }
       f.vy -= GRAV; f.y += f.vy; f.x += f.vx; keepNear(f, o);
-      if (f.y <= 0) { f.y = 0; f.vy = f.vx = 0; setState(f, 'idle'); faceFoe(f, o); emit({ k: 'land', x: f.x, hard: false }); }
+      if (f.y <= 0) { f.y = 0; f.vy = f.vx = 0; setState(f, 'idle'); emit({ k: 'land', x: f.x, hard: false }); }
       return;
     }
   }
@@ -161,26 +161,25 @@ function update(f, o, c, mul) {
     emit({ k: 'hack', x: f.x, y: FH * 0.9, by: f.ch }); return;
   }
   if (c.throw || (c.special && canGrab(f, o))) { faceFoe(f, o); setState(f, 'grab'); return; }
-  if (c.jump) { setState(f, 'jump'); f.air = false; f.vy = JUMP; f.vx = want * sp * 1.1; faceFoe(f, o); return; }
+  if (c.jump) { setState(f, 'jump'); f.air = false; f.vy = JUMP; f.vx = want * sp * 1.1; if (want) f.face = want; return; }
   if (c.special && f.cool <= 0 && !shots.some(s => s.o === f.slot)) { faceFoe(f, o); setState(f, 'special'); f.cool = 34; return; }
   if ((c.punch || c.kick) && f.cool <= 0) {
     const low = c.duck || f.state === 'duck';
     const k = c.kick ? (low ? 'sweep' : 'kick') : (low ? 'cpunch' : 'punch');
     faceFoe(f, o); setState(f, k); f.cool = MOVES[k].dur + 4; return;
   }
+  // facing follows the feet and stays put afterwards; only attacks and the block turn toward the foe
   if (c.block) { if (f.state !== 'block') setState(f, 'block'); faceFoe(f, o); return; }
-  if (c.duck) { if (f.state !== 'duck') setState(f, 'duck'); faceFoe(f, o); return; }
+  if (c.duck) { if (f.state !== 'duck') setState(f, 'duck'); return; }
   if (want) {
+    f.face = want;
     const x0 = f.x; f.x += want * sp; keepNear(f, o);
-    if (Math.abs(f.x - x0) > 1e-4) {                 // face the foe all the time: stepping away is a backstep, not a turn
-      faceFoe(f, o);
-      const st = want === f.face ? 'walk' : 'back';
-      if (f.state !== st) setState(f, st);
+    if (Math.abs(f.x - x0) > 1e-4) {
+      if (f.state !== 'walk') setState(f, 'walk');
       f.step += Math.abs(f.x - x0); return;
     }
   }
   if (f.state !== 'idle') setState(f, 'idle');
-  faceFoe(f, o);
 }
 
 function strike(f, o, m) {
@@ -431,15 +430,26 @@ function dummy() {
   if (L.foe && --aiT <= 0) { aiT = 75; ai.punch = true; }
 }
 function nextLesson() {
-  Object.assign(gym, { i: gym.i + 1, t: 0, ok: 0, moved: 0, px: P.x, duckT: 0, blocked: false, dodged: false, hacked: false });
+  Object.assign(gym, { i: gym.i + 1, t: 0, ok: 0, moved: 0, px: P.x, duckT: 0, blocked: false, dodged: false, hacked: false, cur: -1, curT: 0, pre: -1, sel: -1, selT: 0 });
   if (!LESSONS[gym.i]) call(P, 'GESCHAFFT!');
 }
+// free practice: which lesson the player's state belongs to, so the move list can light it up
+const MOVE_OF = { walk: 0, back: 0, punch: 1, kick: 2, block: 3, duck: 4, cpunch: 5, sweep: 5, jump: 6, airkick: 6, special: 7, grab: 8, throw: 8, hack: 9, ult: 10 };
 function gymTick(live) {
   if (!live) return;
   if (P.hp < 40) P.hp = 100;
   if (C.hp < 30) C.hp = 100;
   const L = LESSONS[gym.i], busy = P.state === 'hack' || P.state === 'ult';
-  if (!L) { if (!busy) P.ram = Math.min(RAM, P.ram + 0.02); return; }   // free practice afterwards: the RAM refills
+  if (!L) {                                          // free practice afterwards: the RAM refills, every move shows what it was
+    if (!busy) P.ram = Math.min(RAM, P.ram + 0.02);
+    const m = MOVE_OF[P.state];
+    if (m !== undefined) { gym.cur = m; gym.curT = 75; } else if (gym.curT > 0) gym.curT--; else gym.cur = -1;
+    // half-done body gestures: the hand already at the temple, the arms already crossing
+    const pl = poseIn.label;
+    gym.pre = pl === 'HACK' && P.state !== 'hack' ? 9 : pl === 'ULTIMATE' && P.state !== 'ult' ? 10 : -1;
+    if (gym.selT > 0) gym.selT--;
+    return;
+  }
   if (gym.ok > 0) { if (--gym.ok === 0) nextLesson(); return; }
   if (L.ram && !busy) P.ram = RAM;
   gym.t++;
@@ -736,27 +746,45 @@ function drawFig(seq, t) {                           // loops through the poses:
   g.fillStyle = '#ffb13b'; for (const j of [5, 6, 11, 12]) { g.beginPath(); g.arc(p[j][0], p[j][1], 4, 0, Math.PI * 2); g.fill(); }
 }
 let gymShown = '';
+const keyText = L => (TOUCH ? 'Knopf: ' + L.tap : `Taste ${L.key} · Controller ${L.pad}`);
+const PRE = { 9: 'Hand bleibt an der Schläfe. Jetzt mit der anderen Hand nach links, oben oder rechts zeigen', 10: 'Arme gekreuzt über dem Kopf halten…' };
+// the move list of free practice: one tile per lesson, lit while that move happens; a tap shows how it goes
+const gymList = $('gymList');
+gymList.innerHTML = LESSONS.map((L, i) => `<button type="button" data-i="${i}">${L.t}</button>`).join('');
+const tiles = [...gymList.children];
+tiles.forEach(b => (b.onclick = () => { if (gym) { gym.sel = +b.dataset.i; gym.selT = 360; } }));
 function gymHud() {
   const on = mode === 'gym' && !!gym;
   H.gym.hidden = !on;
   if (!on) { gymShown = ''; return; }
-  const L = LESSONS[gym.i], key = L ? gym.i + (gym.ok ? 'ok' : '') : 'free';
+  const L = LESSONS[gym.i];
+  const show = L ? -1 : gym.pre >= 0 ? gym.pre : gym.cur >= 0 ? gym.cur : gym.selT > 0 ? gym.sel : -1;
+  const why = L ? '' : gym.pre >= 0 ? 'pre' : gym.cur >= 0 ? 'cur' : show >= 0 ? 'sel' : 'idle';
+  const key = L ? gym.i + (gym.ok ? 'ok' : '') : why + show;
   if (key !== gymShown) {
     gymShown = key;
-    H.gym.classList.toggle('ok', !!(L && gym.ok));
+    H.gym.classList.toggle('ok', !!(L && gym.ok) || why === 'cur');
+    H.gym.classList.toggle('free', !L);
+    gymList.hidden = !!L;
+    tiles.forEach((b, i) => { b.classList.toggle('on', i === show && why === 'cur'); b.classList.toggle('pre', i === show && why === 'pre'); b.classList.toggle('sel', i === show && why === 'sel'); });
     if (L) {
       H.gymN.textContent = gym.ok ? '✓ SAUBER!' : `ÜBUNG ${gym.i + 1} VON ${LESSONS.length}`;
-      H.gymT.textContent = L.t; H.gymB.textContent = L.b;
-      H.gymK.textContent = TOUCH ? 'Knopf: ' + L.tap : `Taste ${L.key} · Controller ${L.pad}`;
+      H.gymT.textContent = L.t; H.gymB.textContent = L.b; H.gymK.textContent = keyText(L);
       H.gymSkip.textContent = 'WEITER ▶';
+    } else if (show >= 0) {
+      const M = LESSONS[show];
+      H.gymN.textContent = why === 'cur' ? 'DU MACHST GERADE' : why === 'pre' ? 'GLEICH…' : "SO GEHT'S";
+      H.gymT.textContent = M.t + (why === 'cur' ? '!' : '');
+      H.gymB.textContent = why === 'pre' ? PRE[show] : M.b; H.gymK.textContent = keyText(M);
+      H.gymSkip.textContent = 'ÜBUNGEN NOCHMAL';
     } else {
-      H.gymN.textContent = 'GYM'; H.gymT.textContent = 'GESCHAFFT!';
-      H.gymB.textContent = 'Jetzt frei üben, so lange du willst. Die RAM lädt sich von selbst.';
-      H.gymK.textContent = TOUCH ? 'MENÜ-Knopf = zurück' : 'ESC = Menü · N = alles nochmal';
-      H.gymSkip.textContent = 'NOCHMAL';
+      H.gymN.textContent = 'GESCHAFFT · FREIES TRAINING'; H.gymT.textContent = 'MACH WAS!';
+      H.gymB.textContent = 'Jede Bewegung leuchtet unten auf. Tipp auf ein Feld, um zu sehen, wie sie geht. Die RAM lädt sich von selbst.';
+      H.gymK.textContent = TOUCH ? 'MENÜ-Knopf = zurück' : 'ESC = Menü · N = Übungen nochmal';
+      H.gymSkip.textContent = 'ÜBUNGEN NOCHMAL';
     }
   }
-  drawFig(L ? L.seq : ['guard', 'punch', 'guard', 'kick'], clock);
+  drawFig(L ? L.seq : show >= 0 ? LESSONS[show].seq : ['guard', 'punch', 'guard', 'kick'], clock);
 }
 let winsShown = '';
 function winPips(w) {                                // two diamonds per fighter: round wins

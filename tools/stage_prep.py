@@ -26,17 +26,25 @@ STAGES = {
                    rail=('sp_mkt_rail', 6.5),
                    props=dict(food=('sp_mkt_food', 6.6), tech=('sp_mkt_tech', 6.2), pillar=('sp_mkt_pillar', 24),
                               lanterns=('sp_mkt_lanterns', 7.5), barrels=('sp_mkt_barrels', 5.5, {'teal': True}))),
+    # shrine terrace: a big blossoming tree behind the wall (sky seen through the canopy is cut out, so light shines through)
+    'sakura': dict(far='sg_far_sakura', mid=['sg_mid_sakura'], ground='sg_gr_sakura',
+                   rail=('sp_sak_rail', 2.4),
+                   props=dict(tree=('sp_sak_tree', 17, dict(box=(370, 630, 1130, 1212), holes=True)),
+                              tree2=('sp_sak_tree2', 9.5, dict(box=(150, 330, 880, 1030), strict=True)),
+                              torii=('sp_sak_torii', 11, dict(box=(0, 0, 1280, 985), min_frac=0.002)),
+                              lantern=('sp_sak_lantern', 4.2), kiosk=('sp_sak_kiosk', 6.2, dict(box=(420, 200, 885, 860))))),
 }
 
 def load(name):
     return np.asarray(Image.open(f'raw/{name}.png').convert('RGB')).astype(int)
 
-def keyed(im, min_frac=0.02, erode=1, strict=False, teal=False):
+def keyed(im, min_frac=0.02, erode=1, strict=False, teal=False, holes=False):
     """Green-screen key with a hard, clean edge: no green or cyan fringe left on railings and thin parts.
     strict: also drop dark teal (green screen seen in the shadow between thin bars), for railings and walls.
     teal: inside the outline only drop screen green, keep teal glass and neon (blue well above the screen's)"""
     r, g, b = im[..., 0], im[..., 1], im[..., 2]
     bg = (g > 50) & (g > r + 25) & (g > b + 25)
+    if holes: bg |= (b > 140) & (b > r + 25) & (g > 80)          # pale sky / cyan seen through a canopy
     if strict: bg |= (g > 40) & (g > r + 18) & (g > b - 12)
     bg[:12, :] = bg[-12:, :] = True; bg[:, :12] = bg[:, -12:] = True   # frame lines some generations draw
     fg = ndimage.binary_opening(~bg, iterations=2)
@@ -104,7 +112,8 @@ def prep(key, cfg):
             for a, b, c, d in opt[0].get('cut', []): src[b - y0:d - y0, a - x0:c - x0] = (0, 200, 0)
             pad = np.zeros((src.shape[0] + 32, src.shape[1] + 32, 3), int); pad[...] = (0, 200, 0)
             pad[16:-16, 16:-16] = src; src = pad        # keep the cut edges clear of the forced key border
-        im, m = keyed(src, teal=o.get('teal', False))
+        im, m = keyed(src, teal=o.get('teal', False), strict=o.get('strict', False), holes=o.get('holes', False),
+                      min_frac=o.get('min_frac', 0.02))
         # octree keeps small bright spots (the tree's lantern) that median cut folds into the big teal canopy
         q = shrink(crop(im, m), hw, 128, Image.Quantize.FASTOCTREE) if 'box' in o else shrink(crop(im, m), hw)
         q.save(f'{OUT}/{key}_{pk}.png')

@@ -88,7 +88,7 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
     }
     requestAnimationFrame(loop);
   }
-  function release() { out.left = out.right = out.up = out.block = out.duck = false; }
+  function release() { out.left = out.right = out.up = out.block = out.duck = false; out.label = ''; }
   function draw(lm) {
     og.strokeStyle = out.duck ? '#ffb13b' : '#36e2cf'; og.lineWidth = 4;
     for (const [a, b] of BONES) { og.beginPath(); og.moveTo(lm[a].x * overlay.width, lm[a].y * overlay.height); og.lineTo(lm[b].x * overlay.width, lm[b].y * overlay.height); og.stroke(); }
@@ -157,7 +157,7 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
     if (hooks.isOver() && lm[15].y < lm[0].y && lm[16].y < lm[0].y) { if (++handsUpT > 20) { hooks.restart(); handsUpT = 0; } }
     else handsUpT = 0;
     prev = lm.map(q => ({ x: q.x, y: q.y }));
-    const st = templeT > 0 ? 'HACK' : crossT > 0 ? 'ULTIMATE' : out.block ? 'BLOCK' : out.duck ? (sweepS > 0.6 ? 'FEGER' : punchS > 0.45 ? 'TIEFSCHLAG' : 'DUCKEN') : specialS > 0.5 ? 'SPECIAL' : kickS > 0.6 ? 'TRITT' : punchS > 0.45 ? 'SCHLAG' : out.left || out.right ? 'LAUFEN' : 'BEREIT';
+    const st = out.label = templeT > 0 ? 'HACK' : crossT > 0 ? 'ULTIMATE' : out.block ? 'BLOCK' : out.duck ? (sweepS > 0.6 ? 'FEGER' : punchS > 0.45 ? 'TIEFSCHLAG' : 'DUCKEN') : specialS > 0.5 ? 'SPECIAL' : kickS > 0.6 ? 'TRITT' : punchS > 0.45 ? 'SCHLAG' : out.left || out.right ? 'LAUFEN' : 'BEREIT';
     meter.innerHTML = `SCHLAG <b>${punchS * 100 | 0}%</b> · TRITT <b>${kickS * 100 | 0}%</b> · BLOCK <b>${blockS * 100 | 0}%</b><br>${st}`;
   }
 }
