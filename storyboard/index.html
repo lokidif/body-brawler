@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zoombrawl Storyboard</title>
+<meta name="claude:search" content="Storyboard für Zoombrawl, ein per Körperbewegung oder Controller gesteuertes Pixel-Art-Kampfspiel im Browser. Oben eine live laufende 2,5D-Demo mit Ebenen im 3D-Raum, fliegenden 3D-Autos, Dampf, Regen und zerstörbaren Objekten. Darunter vier Kämpfer, Gesten und Controller-Belegung, Hacks, Bildschirmablauf, Stages und Werkzeuge. Dunkle Cyberpunk-Neon-Ästhetik wie ein Indie-Game-Pitch.">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Sans:wght@400;600&family=Silkscreen&display=swap">
+<style>
+/* VOICE occasion: an indie-game pitch for one person, moody and exact
+   IDEA a studio storyboard binder for a neon pixel game, night-lit like the reference shots
+   PICTURE a live 2.5D fight mockup: rain, flying cars at two depths, lit sprites, HUD
+   COLOUR near-black teal ground, sign red, sodium orange, teal glow (taken from the references)
+   TYPE Chakra Petch for titles, IBM Plex Sans for text, Silkscreen only inside game HUDs
+   LAYOUT title row, then the fight mockup full width; sections below in two or three columns, one column on phones */
+:root{color-scheme:dark;--bg:#07090d;--panel:#0e131a;--line:#1e2933;--ink:#e8edf1;--mute:#93a3ad;--red:#ff3d5a;--sod:#ffb13b;--teal:#36e2cf;--disp:"Chakra Petch",system-ui,sans-serif;--text:"IBM Plex Sans",system-ui,sans-serif;--px:"Silkscreen",monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--text);overflow-x:clip}
+img{max-width:100%;display:block}
+a{color:var(--teal)}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:var(--disp);line-height:1.05;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.6vw,52px)}
+h2{font-size:clamp(26px,3vw,36px);margin-bottom:12px}
+h3{font-size:20px}
+p{margin:0}
+.lead{max-width:62ch;color:var(--mute);margin-top:10px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px;padding-bottom:18px}
+.nav{display:flex;gap:6px 18px;overflow-x:auto;font-size:14px;white-space:nowrap}
+.nav a{flex:none;color:var(--ink);text-decoration:none;border-bottom:2px solid var(--line);padding:6px 0}
+.nav a:hover,.nav a:focus-visible{border-color:var(--red);outline:none}
+/* ---------- game frames ---------- */
+.scene{position:relative;aspect-ratio:16/9;overflow:hidden;background:#000;border-radius:6px;container-type:inline-size;isolation:isolate}
+.scene .bg{position:absolute;inset:-2%;width:104%;height:104%;object-fit:cover;transform:translateX(calc(var(--mx,0)*-10px))}
+.layer{position:absolute;inset:0;pointer-events:none}
+.far{transform:translateX(calc(var(--mx,0)*-18px))}
+.haze{background:linear-gradient(180deg,rgba(7,9,13,.0) 30%,rgba(40,20,30,.35) 62%,rgba(7,9,13,.55) 100%),radial-gradient(60% 40% at 30% 70%,rgba(255,61,90,.18),transparent 70%),radial-gradient(50% 40% at 80% 60%,rgba(54,226,207,.14),transparent 70%)}
+.car{position:absolute;image-rendering:pixelated;will-change:transform}
+.c1{top:16%;width:9cqw;opacity:.55;animation:fly 16s linear infinite}
+.c2{top:3%;width:30cqw;animation:fly2 11s linear infinite 2s}
+.c3{top:30%;width:5cqw;opacity:.4;animation:fly 23s linear infinite 6s}
+@keyframes fly{from{transform:translateX(-30cqw)}to{transform:translateX(130cqw)}}
+@keyframes fly2{from{transform:translateX(120cqw) scaleX(-1)}to{transform:translateX(-60cqw) scaleX(-1)}}
+.drone{position:absolute;top:31%;right:27%;width:6cqw;image-rendering:pixelated;animation:hover 3s ease-in-out infinite}
+@keyframes hover{50%{transform:translateY(1.2cqw)}}
+.beam{position:absolute;top:36%;right:20%;width:22cqw;height:62%;background:linear-gradient(180deg,rgba(255,240,200,.22),rgba(255,240,200,0));clip-path:polygon(44% 0,56% 0,100% 100%,0 100%);mix-blend-mode:screen}
+.pool{position:absolute;bottom:4%;width:34cqw;height:9cqw;border-radius:50%;filter:blur(10px)}
+.pool.l{left:12%;background:rgba(54,226,207,.35)}
+.pool.r{right:10%;background:rgba(255,177,59,.32)}
+.ftr{position:absolute;bottom:26%;height:30%;width:auto;image-rendering:pixelated}
+.ftr.p1{left:30%;filter:drop-shadow(-3px 0 0 rgba(54,226,207,.7)) drop-shadow(0 0 10px rgba(54,226,207,.35))}
+.ftr.p2{right:30%;transform:scaleX(-1);filter:drop-shadow(-3px 0 0 rgba(255,177,59,.8)) drop-shadow(0 0 10px rgba(255,61,90,.3))}
+.orb{position:absolute;left:43%;bottom:27%;width:7cqw;height:3.2cqw;border-radius:50%;background:radial-gradient(closest-side,#fff,#8ffcf0 35%,rgba(54,226,207,.5) 60%,transparent);box-shadow:-6cqw 0 3cqw -1cqw rgba(54,226,207,.45)}
+.rain{position:absolute;inset:0;width:100%;height:100%}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .6s}
+.live #gl{opacity:1}
+.demo-ctl{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.seg{display:flex;gap:0}.seg button{border-radius:0}.seg button:first-child{border-radius:4px 0 0 4px}.seg button:last-child{border-radius:0 4px 4px 0}.seg button[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}#dLeft,#dRight{min-width:52px;touch-action:none;user-select:none}#hero:focus{outline:none}#hero:focus-visible{outline:2px solid #36e2cf;outline-offset:3px}
+button{font:600 15px var(--text);min-height:44px;padding:10px 16px;border-radius:4px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button:hover{filter:brightness(1.1)}
+button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.props{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.states{display:flex;gap:14px;align-items:end;background:#03060a;border-radius:4px;padding:12px;overflow-x:auto}
+.states figure{margin:0;display:grid;gap:6px;justify-items:center;font-size:13px;color:var(--mute)}
+.states img{height:96px;width:auto;max-width:none;image-rendering:pixelated}
+.pad{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.pad svg{width:100%;height:auto;display:block}
+.pad svg text{font:600 13px var(--text);fill:var(--ink)}
+.grain{background:repeating-linear-gradient(0deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px);mix-blend-mode:overlay}
+.vig{background:radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(0,0,0,.7))}
+.hud{font-family:var(--px);color:#fff;text-shadow:0 2px 0 #000}
+.hud .side{position:absolute;top:3.5cqw;width:38cqw}
+.hud .l{left:3cqw}.hud .r{right:3cqw;text-align:right}
+.nm{font-size:1.9cqw}
+.hp{height:2cqw;margin-top:.6cqw;background:#3a0f18;border:.35cqw solid #000;display:flex}
+.hp i{display:block;height:100%;background:linear-gradient(#ffe27a,#ffb13b)}
+.r .hp{justify-content:flex-end}
+.ram{display:flex;gap:.5cqw;margin-top:.8cqw}
+.r .ram{justify-content:flex-end}
+.ram b{width:3cqw;height:1.1cqw;background:#0f2b2b;border:.25cqw solid #000}
+.ram b.on{background:var(--teal);box-shadow:0 0 1cqw var(--teal)}
+.time{position:absolute;top:3cqw;left:50%;transform:translateX(-50%);font-size:4.4cqw}
+.call{position:absolute;left:50%;bottom:4cqw;transform:translateX(-50%);font-size:2.2cqw;color:#8ffcf0;white-space:nowrap}
+.pip{position:absolute;right:2.5cqw;bottom:2.5cqw;width:15cqw;aspect-ratio:4/3;background:rgba(5,10,14,.8);border:.3cqw solid var(--teal)}
+.pip svg{width:100%;height:100%}
+.tag{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--mute);background:rgba(7,9,13,.75);padding:3px 8px;border-radius:3px}
+.cap{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+/* ---------- sections ---------- */
+.cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.layers{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px}
+.layers svg{width:100%;height:auto;display:block}
+.layers text{font:600 13px var(--text);fill:var(--ink)}
+.list{display:grid;gap:14px;margin-top:6px}
+.list div{display:grid;grid-template-columns:14px minmax(0,1fr);gap:12px}
+.sw{width:14px;height:14px;border-radius:2px;margin-top:5px}
+.list b{font-weight:600}
+.list span{color:var(--mute)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;display:grid;gap:12px;align-content:start}
+.who{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:start}
+.who img{width:120px;aspect-ratio:1;object-fit:cover;border-radius:4px}
+.role{color:var(--sod);font-size:14px;font-weight:600;margin:4px 0 6px}
+.desc{font-size:15px;color:var(--mute)}
+.strip{background:#03060a;border-radius:4px;padding:10px;overflow-x:auto}
+.strip img{height:110px;width:auto;max-width:none;image-rendering:pixelated}
+.moves{font-size:15px;display:grid;gap:6px}
+.moves div{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px}
+.moves dt,.moves .k{color:var(--teal);font-weight:600}
+.note{font-size:14px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:14px}
+.new{color:var(--red);font-weight:600;white-space:nowrap}
+.hack{display:grid;gap:8px}
+.cost{display:flex;gap:4px}
+.cost i{width:16px;height:8px;background:var(--teal);box-shadow:0 0 6px var(--teal)}
+.panel .scene{border-radius:4px}
+.panel h3{margin-top:12px}
+.panel p{font-size:15px;color:var(--mute);margin-top:6px}
+.big{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:2cqw;text-align:center;font-family:var(--disp);font-weight:700}
+.logo{font-size:9cqw;line-height:.95;color:#fff;text-shadow:.5cqw 0 0 var(--red),-.5cqw 0 0 var(--teal)}
+.sub{font-family:var(--px);font-size:2.6cqw;color:var(--sod)}
+.dark{background:rgba(5,7,10,.55)}
+.sel{position:absolute;inset:14% 6% 22%;display:grid;grid-template-columns:repeat(4,1fr);gap:2cqw}
+.sel img{width:100%;height:100%;object-fit:cover;border:.5cqw solid #1e2933;filter:grayscale(.6) brightness(.7)}
+.sel img.on{border-color:var(--sod);filter:none;transform:translateY(-2cqw)}
+.namecard{position:absolute;bottom:10%;font-family:var(--disp);font-weight:700;font-size:6cqw;color:#fff;padding:.5cqw 2cqw;background:rgba(7,9,13,.7)}
+.netview{position:absolute;inset:0;background:linear-gradient(rgba(54,226,207,.18),rgba(54,226,207,.18)),repeating-linear-gradient(90deg,rgba(54,226,207,.25) 0 1px,transparent 1px 6cqw),repeating-linear-gradient(0deg,rgba(54,226,207,.25) 0 1px,transparent 1px 6cqw)}
+.tint{filter:grayscale(1) contrast(1.2) brightness(.55)}
+.opts{position:absolute;left:8%;right:8%;bottom:12%;display:grid;grid-template-columns:repeat(3,1fr);gap:2cqw;font-family:var(--px);font-size:2.3cqw;text-align:center}
+.opts span{background:rgba(3,12,14,.85);border:.4cqw solid var(--teal);padding:1.5cqw .5cqw;color:#bffcf4}
+.opts span.on{background:var(--teal);color:#021}
+.flat{font-family:var(--px);font-size:8cqw;color:var(--red);text-shadow:0 0 3cqw rgba(255,61,90,.8)}
+.stage .scene{border-radius:4px}
+.stage ul{margin:0;padding-left:18px;font-size:15px;color:var(--mute);display:grid;gap:4px}
+.tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.tools ul{margin:0;padding-left:18px;display:grid;gap:10px;font-size:15px}
+.tools li b{color:var(--ink)}
+.tools li{color:var(--mute)}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;counter-reset:s}
+.ask{border-left:3px solid var(--red);padding-left:16px;display:grid;gap:8px}
+.ask li{margin-bottom:6px}
+.scroll{overflow-x:auto}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:900px){.cols,.grid2,.tools,.pad,.props{grid-template-columns:minmax(0,1fr)}.grid3,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.grid3,.steps{grid-template-columns:minmax(0,1fr)}.who{grid-template-columns:88px minmax(0,1fr)}.who img{width:88px}.pip{display:none}table{font-size:14px}th,td{padding:8px 6px}}
+@media(prefers-reduced-motion:reduce){.car,.drone{animation:none}.c1{transform:translateX(20cqw)}.c2{transform:translateX(55cqw) scaleX(-1)}.c3{display:none}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+  <div class="wrap top">
+    <div>
+      <h1>Zoombrawl: Neon District</h1>
+      <p class="lead">Storyboard, Version 2: echter 2,5D-Look als Live-Demo, Nova und Luxe neu entworfen, Controller-Steuerung, zerstörbare Stages. Kamera-Steuerung, CPU-Stufen und Online-Modus bleiben.</p>
+    </div>
+    <nav class="nav" aria-label="Abschnitte">
+      <a href="#look">Look</a><a href="#fighters">Kämpfer</a><a href="#moves">Moves &amp; Hacks</a><a href="#pad">Controller</a><a href="#break">Zerstörung</a><a href="#flow">Ablauf</a><a href="#stages">Stages</a><a href="#tools">Technik</a><a href="#next">Nächste Schritte</a>
+    </nav>
+  </div>
+</header>
+
+<section class="band" style="padding-top:8px" aria-label="2,5D-Demo">
+  <div class="wrap">
+    <div class="scene" id="hero" tabindex="0" aria-label="Spielbare Demo: ins Bild klicken, dann mit Pfeiltasten oder A und D laufen, Leertaste kickt">
+      <img class="bg" src="img/shot_plaza.jpg?v8" alt="Neon-Plaza bei Nacht, in Ebenen aufgebaut">
+      <canvas id="gl"></canvas>
+      <div class="layer vig"></div>
+      <div class="layer hud">
+        <div class="side l"><div class="nm">NOVA</div><div class="hp"><i style="width:68%"></i></div><div class="ram"><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b></b><b></b></div></div>
+        <div class="time">62</div>
+        <div class="side r"><div class="nm">HOLLIS</div><div class="hp"><i style="width:44%"></i></div><div class="ram"><b class="on"></b><b class="on"></b><b></b><b></b><b></b><b></b></div></div>
+      </div>
+      <span class="tag" id="liveTag">Ins Bild klicken: ← → oder A/D laufen, Leertaste kickt · Controller geht auch</span>
+    </div>
+    <div class="demo-ctl">
+      <div class="seg" role="group" aria-label="Stage wählen">
+        <button type="button" class="ghost" data-stage="plaza" aria-pressed="true">Neon-Plaza</button>
+        <button type="button" class="ghost" data-stage="roof" aria-pressed="false">Dach-Nudelbar</button>
+        <button type="button" class="ghost" data-stage="market" aria-pressed="false">Nachtmarkt</button>
+      </div>
+      <button id="dLeft" type="button" class="ghost" aria-label="Nova nach links laufen lassen (gedrückt halten)">◀</button>
+      <button id="dRight" type="button" class="ghost" aria-label="Nova nach rechts laufen lassen (gedrückt halten)">▶</button>
+      <button id="dThrow" type="button">Nova kickt</button>
+      <button id="dKick" type="button">Hollis greift an</button>
+      <button id="dReset" type="button" class="ghost">Kaputtes aufräumen</button>
+    </div>
+    <p class="cap">Echtes 2,5D zum Selberlaufen: Die Stage ist gut zweieinhalb Bildschirme breit, die Kamera folgt dem Kampf, und jede Ebene zieht in ihrer eigenen Tiefe vorbei: Skyline, Hochhäuser, Flugtaxis, Geländer, Stände, Vordergrund. Die Figuren stehen auf einem nassen Boden, der Neon, Regen und die Kämpfer spiegelt. Vom Geländer tropft es, Regen spritzt auf. Stromkästen und Kisten stehen direkt hinter der Kampflinie: Wer hineinfliegt, zerlegt sie. Wenn niemand spielt, läuft die Demo von selbst.</p>
+  </div>
+</section>
+
+<section class="band" id="look">
+  <div class="wrap cols">
+    <div class="layers">
+      <svg viewBox="0 0 640 390" role="img" aria-label="Explosionszeichnung der fünf Bildebenen">
+        <defs>
+          <linearGradient id="g0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1640"/><stop offset="1" stop-color="#3a1d3a"/></linearGradient>
+          <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10222a"/><stop offset="1" stop-color="#0b1418"/></linearGradient>
+        </defs>
+        <g transform="translate(20,30)"><polygon points="0,30 200,0 200,190 0,220" fill="url(#g0)" opacity=".9"/><g fill="#2a2457"><rect x="20" y="110" width="22" height="90"/><rect x="50" y="80" width="16" height="125"/><rect x="80" y="95" width="26" height="100"/><rect x="120" y="60" width="18" height="130"/><rect x="150" y="90" width="30" height="95"/></g><text x="4" y="18">Himmel</text></g>
+        <g transform="translate(120,60)"><polygon points="0,30 200,0 200,190 0,220" fill="url(#g1)"/><g fill="#ffb13b"><rect x="30" y="70" width="6" height="40"/><rect x="140" y="40" width="8" height="60"/></g><g fill="#ff3d5a"><rect x="70" y="60" width="30" height="16"/></g><g fill="#36e2cf"><rect x="110" y="90" width="18" height="10"/><rect x="40" y="130" width="12" height="6"/></g><text x="4" y="18">Gebäude, Neon</text></g>
+        <g transform="translate(220,90)"><polygon points="0,30 200,0 200,190 0,220" fill="#141c24" stroke="#ff3d5a" stroke-width="2"/><polygon points="0,180 200,155 200,190 0,220" fill="#273544"/><g fill="#36e2cf"><rect x="50" y="110" width="16" height="60"/><circle cx="58" cy="102" r="9"/></g><g fill="#ffb13b"><rect x="130" y="100" width="18" height="62"/><circle cx="139" cy="92" r="9"/></g><text x="4" y="18">Kampfebene</text></g>
+        <g transform="translate(320,120)"><polygon points="0,30 200,0 200,190 0,220" fill="#0b1015" opacity=".75"/><path d="M0 70 Q100 110 200 40" stroke="#0a0d10" stroke-width="6" fill="none"/><g fill="#1d3a26"><circle cx="30" cy="190" r="26"/><circle cx="60" cy="200" r="20"/></g><text x="4" y="18">Vordergrund</text></g>
+        <g transform="translate(420,150)"><polygon points="0,30 200,0 200,190 0,220" fill="rgba(54,226,207,.08)" stroke="#36e2cf" stroke-dasharray="4 4"/><g stroke="#8fd9ff" stroke-width="1.5" opacity=".7"><path d="M30 60l-6 18M70 40l-6 18M110 90l-6 18M150 50l-6 18M60 130l-6 18M130 140l-6 18M170 110l-6 18"/></g><text x="4" y="18">Effekte</text></g>
+      </svg>
+    </div>
+    <div>
+      <h2>Der Look: Pixel-Art in einem echten Raum</h2>
+      <p>Wie bei deinen Referenzen bleiben Figuren und Kulissen Pixel-Art, aber sie stehen in einer 3D-Szene mit moderner Beleuchtung. Die Stages sind breiter als ein Bildschirm und werden wie in einem Side-Scroller abgelaufen: Die Kamera folgt den Kämpfern, die Ebenen verschieben sich unterschiedlich schnell. Alles steht im echten Maßstab, ein Imbissstand ist größer als ein Mensch, ein Baum überragt beide. Alles, was sich bewegt (Flugautos, Dampf, Regen, Funken), lebt als echtes 3D-Objekt zwischen den Ebenen und wird mit ihnen zusammen grob gepixelt. Danach kommt weiches Leuchten auf die Lichter. So entsteht der Look aus deinen Bildern.</p>
+      <div class="list">
+        <div><i class="sw" style="background:#3a1d3a"></i><p><b>Himmel und Skyline:</b> <span>weit weg, weich unscharf, bewegt sich kaum.</span></p></div>
+        <div><i class="sw" style="background:#ffb13b"></i><p><b>Gebäude und Neon:</b> <span>Schilder sind echte Lichtquellen, sie färben Nebel, Boden und Figuren.</span></p></div>
+        <div><i class="sw" style="background:#ff3d5a"></i><p><b>Kampfebene:</b> <span>scharf, Figuren mit Normal Maps, damit rotes und türkises Licht seitlich auf ihnen liegt. Dahinter Geländer, Stände und alles, wo man hineinfliegen kann. Der nasse Boden spiegelt.</span></p></div>
+        <div><i class="sw" style="background:#1d3a26"></i><p><b>Vordergrund:</b> <span>Kabel und Pflanzen, dunkel und schneller als der Rest.</span></p></div>
+        <div><i class="sw" style="background:#36e2cf"></i><p><b>Effekte:</b> <span>Regen, Tropfen vom Geländer, Spritzer am Boden, Nebel, Bloom um Lichter, Filmkorn, leichte Vignette. Auf schwachen Handys automatisch reduziert.</span></p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="fighters" style="background:#0a0e13">
+  <div class="wrap">
+    <h2>Vier Kämpfer</h2>
+    <p class="lead" style="margin:0 0 20px">Eigene Figuren mit den Vibes, die du beschrieben hast: Netrunnerin, Edgerunner-Straßenkind, Survivor mit Armbrust, Chrom-Diva. Nova und Luxe sind neu entworfen: normale Proportionen, alltagstaugliche Kleidung, kein Ausschnitt.</p>
+    <div class="grid2" id="roster"></div>
+    <p class="note" style="margin-top:14px">Sprite-Reihen: Stand, Gehen, Ducken, Schlag, Tritt, Special. Erste Entwürfe aus ComfyUI, im fertigen Spiel kommen Zwischenbilder dazu (siehe Technik).</p>
+  </div>
+</section>
+
+<section class="band" id="moves">
+  <div class="wrap cols">
+    <div>
+      <h2>Gesten für Moves</h2>
+      <p class="lead" style="margin:0 0 14px">Alle Kämpfer nutzen dieselben Gesten, nur die Wirkung ist je Figur anders.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Geste vor der Kamera</th><th>Aktion</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>Arm schnell nach vorne strecken</td><td>Schlag</td><td></td></tr>
+          <tr><td>Knie oder Fuß auf Hüfthöhe</td><td>Tritt</td><td></td></tr>
+          <tr><td>Beide Hände vors Gesicht</td><td>Block</td><td></td></tr>
+          <tr><td>Hochspringen / zur Seite lehnen</td><td>Sprung / Laufen</td><td></td></tr>
+          <tr><td>In die Hocke gehen</td><td>Ducken, mit Schlag ein Tiefschlag</td><td class="new">neu</td></tr>
+          <tr><td>Beide Hände nach vorne stoßen</td><td>Special A (Fernangriff)</td><td class="new">neu</td></tr>
+          <tr><td>Arm von oben nach unten schlagen</td><td>Special B</td><td class="new">neu</td></tr>
+          <tr><td>Finger an die Schläfe, kurz halten</td><td>Hack-Menü in Zeitlupe</td><td class="new">neu</td></tr>
+          <tr><td>Arme über dem Kopf kreuzen</td><td>Ultimate, wenn die RAM-Leiste voll ist</td><td class="new">neu</td></tr>
+          <tr><td>Nah am Gegner zugreifen und zu dir ziehen, dann zur Seite lehnen</td><td>Packen und Werfen, auch gegen Stage-Objekte</td><td class="new">neu</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <h3>Hacks und RAM-Leiste</h3>
+      <p class="desc">Jeder Kämpfer hat ein Cyberdeck mit 6 RAM-Zellen. Sie laden sich durch Treffer und erfolgreiche Blocks. Beim Hack wird die Zeit langsam, drei Felder erscheinen, und du zeigst mit der freien Hand nach links, oben oder rechts.</p>
+      <div class="hack"><div class="moves">
+        <div><span class="k">Kurzschluss</span><span>Gegner 1 Sekunde eingefroren.</span></div>
+        <div><span></span><span class="cost"><i></i><i></i></span></div>
+        <div><span class="k">Glitch</span><span>Links und rechts beim Gegner 3 Sekunden vertauscht.</span></div>
+        <div><span></span><span class="cost"><i></i><i></i><i></i></span></div>
+        <div><span class="k">Blackout</span><span>Online flackert der Bildschirm des Gegners 2 Sekunden. Gegen die CPU reagiert sie 2 Sekunden langsamer.</span></div>
+        <div><span></span><span class="cost"><i></i><i></i><i></i><i></i></span></div>
+      </div></div>
+      <p class="note">Ausgleich: Hacks wirken auf Hollis (kaum Chrom) nur halb so lange, auf Luxe (voll Chrom) länger. Nova zahlt für jeden Hack eine Zelle weniger.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="pad" style="background:#0a0e13">
+  <div class="wrap pad">
+    <div>
+      <h2>Optional mit Controller</h2>
+      <p class="lead" style="margin:0 0 14px">Jeder normale Controller geht direkt im Browser: Xbox, PlayStation, Switch Pro oder 8BitDo, per USB oder Bluetooth. Er wird automatisch erkannt, sobald du eine Taste drückst. Kamera und Controller lassen sich mischen, zum Beispiel lokal zu zweit an einem Bildschirm: einer kämpft mit dem Körper, der andere mit dem Pad.</p>
+      <svg viewBox="0 0 520 300" role="img" aria-label="Controller mit Tastenbelegung">
+        <path d="M120 70h280c50 0 78 40 92 110 12 62-10 100-44 100-30 0-44-30-64-58-12-16-26-22-44-22H180c-18 0-32 6-44 22-20 28-34 58-64 58-34 0-56-38-44-100C42 110 70 70 120 70Z" fill="#141c24" stroke="#2c3a46" stroke-width="2"/>
+        <rect x="96" y="40" width="80" height="22" rx="8" fill="#1e2933"/><text x="136" y="56" text-anchor="middle">LB</text>
+        <rect x="344" y="40" width="80" height="22" rx="8" fill="#1e2933"/><text x="384" y="56" text-anchor="middle">RB</text>
+        <rect x="100" y="12" width="70" height="22" rx="8" fill="#1e2933"/><text x="135" y="28" text-anchor="middle">LT</text>
+        <rect x="350" y="12" width="70" height="22" rx="8" fill="#1e2933"/><text x="385" y="28" text-anchor="middle">RT</text>
+        <circle cx="150" cy="130" r="30" fill="#0b1015" stroke="#36e2cf" stroke-width="2"/><circle cx="150" cy="130" r="14" fill="#1e2933"/>
+        <g fill="#1e2933"><rect x="196" y="176" width="18" height="54" rx="3"/><rect x="178" y="194" width="54" height="18" rx="3"/></g>
+        <circle cx="320" cy="200" r="26" fill="#0b1015" stroke="#2c3a46" stroke-width="2"/>
+        <g font-weight="700"><circle cx="390" cy="102" r="17" fill="#ffb13b"/><text x="390" y="107" text-anchor="middle" fill="#111">Y</text>
+        <circle cx="356" cy="136" r="17" fill="#36e2cf"/><text x="356" y="141" text-anchor="middle" fill="#111">X</text>
+        <circle cx="424" cy="136" r="17" fill="#ff3d5a"/><text x="424" y="141" text-anchor="middle" fill="#111">B</text>
+        <circle cx="390" cy="170" r="17" fill="#e8edf1"/><text x="390" y="175" text-anchor="middle" fill="#111">A</text></g>
+        <rect x="246" y="118" width="28" height="12" rx="6" fill="#2c3a46"/>
+      </svg>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Taste (Xbox / PlayStation)</th><th>Aktion</th></tr></thead>
+      <tbody>
+        <tr><td>Linker Stick / Steuerkreuz</td><td>Laufen, unten Ducken, oben Springen</td></tr>
+        <tr><td>X / Quadrat</td><td>Schlag</td></tr>
+        <tr><td>A / Kreuz</td><td>Tritt</td></tr>
+        <tr><td>B / Kreis</td><td>Special A</td></tr>
+        <tr><td>Y / Dreieck</td><td>Special B</td></tr>
+        <tr><td>RB / R1 halten</td><td>Block</td></tr>
+        <tr><td>LB / L1</td><td>Packen, mit dem Stick werfen</td></tr>
+        <tr><td>LT / L2 halten</td><td>Hack-Menü, Stick wählt den Hack</td></tr>
+        <tr><td>LT + RT</td><td>Ultimate bei voller RAM-Leiste</td></tr>
+        <tr><td>Start / Options</td><td>Pause und Menü</td></tr>
+      </tbody>
+    </table>
+    <p class="note" style="margin-top:8px">Die Belegung lässt sich später im Menü ändern.</p></div>
+  </div>
+</section>
+
+<section class="band" id="break">
+  <div class="wrap">
+    <h2>Stages, die kaputtgehen</h2>
+    <p class="lead" style="margin:0 0 20px">Geht, und zwar ohne Bugs, wenn wir es einfach halten: Objekte stehen fest auf der Kampfebene, haben ein oder zwei Bilder und eine einfache Trefferbox. Beim letzten Treffer wird das Bild in Stücke geschnitten, die kurz durch die Gegend fliegen. Wer hineinfliegt oder hineingeworfen wird, macht Schaden am Objekt. Es gibt keine echte Physik-Simulation, Bruchstücke, Splitter und Funken sind reine Effekte. Online rechnet wie bisher der Host alles, beide sehen denselben Zustand. Nach jeder Runde steht wieder alles. In der Demo oben kannst du es ausprobieren, „Kaputtes aufräumen“ stellt alles wieder hin.</p>
+    <div class="props">
+      <div class="card"><div class="states"><figure><img src="img/cabinet_0.png" alt="Stromkasten heil"><figcaption>heil</figcaption></figure><figure><img src="img/cabinet_2.png" alt="Stromkasten aufgesprungen, Funken im Inneren"><figcaption>aufgesprungen</figcaption></figure></div>
+        <h3>Stromkasten</h3><p class="desc">Beim ersten Treffer springt die Tür auf und es sprüht Funken. Beim zweiten zerspringt er in Stücke: Die Teile fliegen, prallen vom Boden ab, bleiben kurz liegen und blinken weg. Der Kasten ist danach verschwunden, wer hindurchgeflogen ist, landet dahinter. Das Neon in der Nähe fällt kurz aus, und wer hineingeworfen wurde, kriegt einen Stromschlag: Extra-Schaden und eine halbe Sekunde betäubt.</p></div>
+      <div class="card"><div class="states"><figure><img src="img/crate.png?v8" alt="Plastikkiste"><figcaption>heil</figcaption></figure></div>
+        <h3>Kiste</h3><p class="desc">Eine einzelne Plastikkiste. Wer hineinfliegt, kracht durch: Sie zerspringt sofort in Stücke, die über den Boden schlittern und verschwinden. Manchmal rollt ein Energy-Drink heraus, der eine RAM-Zelle auffüllt.</p></div>
+    </div>
+    <div class="card" style="margin-top:18px">
+      <div class="states"><figure><img src="img/nova_hurt.png" alt="Nova: getroffen, fliegt nach hinten, liegt, steht auf"><figcaption>Nova</figcaption></figure><figure><img src="img/hollis_hurt.png" alt="Hollis: getroffen, fliegt nach hinten, liegt, steht auf"><figcaption>Hollis</figcaption></figure></div>
+      <h3>Wegfliegen mit eigenen Posen</h3><p class="desc">Wer getroffen wird, kippt nicht einfach um. Jede Figur hat vier eigene Frames: zurücktaumeln, nach hinten fliegen, auf dem Boden liegen, auf ein Knie hochkommen. Dazu kurzer Treffer-Stopp, Staub beim Aufprall und beim kaputten Stromkasten ein Stromschlag. Im Stand atmen die Figuren: Nova federt leicht auf den Fußballen, Hollis atmet schwer und verlagert das Gewicht. Funken und Splitter sind harte Pixel ohne Leuchtwolke.</p></div>
+    <p class="note" style="margin-top:14px">Weitere Ideen je Stage: Getränkeautomat (Dosen rollen über den Boden), umfallende Holo-Werbung, Geländer am Rand, über dem der Gegner kurz hängt.</p>
+  </div>
+</section>
+
+<section class="band" id="flow" style="background:#0a0e13">
+  <div class="wrap">
+    <h2>Ablauf, Bild für Bild</h2>
+    <div class="grid3">
+      <div class="panel"><div class="scene"><img class="bg" src="img/bg_plaza.jpg?v8" alt=""><div class="layer dark"></div><div class="big"><div class="logo">ZOOM<br>BRAWL</div><div class="sub">HÄNDE HOCH ZUM START</div></div></div><h3>Titel</h3><p>Regen über der Plaza, das Logo flackert wie ein kaputtes Neonschild. Beide Hände hoch startet.</p></div>
+      <div class="panel"><div class="scene"><img class="bg tint" src="img/bg_market.jpg?v8" alt=""><div class="sel"><img src="img/pt_nova.jpg" alt="Nova"><img class="on" src="img/pt_hollis.jpg" alt="Hollis"><img src="img/pt_rix.jpg" alt="Rix"><img src="img/pt_luxe.jpg" alt="Luxe"></div><div class="big" style="inset:auto 0 5% 0"><div class="sub">LEHNEN = WÄHLEN · HAND HOCH = OK</div></div></div><h3>Kämpferwahl</h3><p>Zur Seite lehnen blättert, eine Hand heben bestätigt. Online wählen beide gleichzeitig.</p></div>
+      <div class="panel"><div class="scene"><img class="bg" src="img/bg_roof.jpg?v8" alt=""><img class="car c2" src="img/car.png" alt=""><div class="namecard" style="left:4%">NOVA</div><div class="namecard" style="right:4%">HOLLIS</div></div><h3>Stage-Intro</h3><p>Kurze Kamerafahrt über die Stage, ein Flugtaxi zieht vorbei, die Namen fahren ein.</p></div>
+      <div class="panel"><div class="scene"><img class="bg" src="img/bg_market.jpg?v8" alt=""><img class="ftr p1" src="img/rix_punch.png" alt="Rix schlägt"><img class="ftr p2" src="img/luxe_idle.png" alt="Luxe"><div class="layer hud"><div class="side l"><div class="nm">RIX</div><div class="hp"><i style="width:80%"></i></div></div><div class="time">47</div><div class="side r"><div class="nm">LUXE</div><div class="hp"><i style="width:57%"></i></div></div></div></div><h3>Kampf</h3><p>Lebensbalken und RAM oben, Zeit in der Mitte. Das Kamerabild schrumpft in die Ecke.</p></div>
+      <div class="panel"><div class="scene"><img class="bg tint" src="img/bg_plaza.jpg?v8" alt=""><div class="netview"></div><img class="ftr p2" src="img/hollis_idle.png" alt="" style="filter:brightness(0) invert(1) drop-shadow(0 0 6px #36e2cf);opacity:.8"><div class="opts"><span>KURZSCHLUSS</span><span class="on">GLITCH</span><span>BLACKOUT</span></div></div><h3>Hack-Moment</h3><p>Finger an die Schläfe: Netrunner-Ansicht, der Gegner wird zum Drahtgitter, Zeitlupe. Zeigen wählt.</p></div>
+      <div class="panel"><div class="scene"><img class="bg tint" src="img/bg_roof.jpg?v8" alt=""><div class="beam" style="right:30%"></div><img class="drone" src="img/drone.png" alt="" style="right:34%;top:12%"><div class="big"><div class="flat">FLATLINED</div><div class="sub">NOVA GEWINNT</div></div></div><h3>Flatlined</h3><p>Statt K.O.: Zeitlupe, Farbe weg, eine Polizeidrohne leuchtet den Verlierer an.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="stages">
+  <div class="wrap">
+    <h2>Drei Stages, in denen etwas los ist</h2>
+    <p>Jede ist gut zweieinhalb Bildschirme breit. Oben in der Demo kannst du alle drei ablaufen.</p>
+    <div class="grid3">
+      <div class="card stage"><div class="scene"><img class="bg" src="img/shot_plaza.jpg?v8" alt="Neon-Plaza"></div><h3>Neon-Plaza</h3><ul><li>Brücke hoch über der Stadt mit alten, von unten rot glühenden Bäumen, Laternen, Bänken, Automaten und Nudelstand</li><li>Flugtaxis in mehreren Tiefen, vom Geländer tropft der Regen</li><li>Später: Werbe-Hologramme wechseln, Vögel auf den Kabeln fliegen bei harten Treffern auf</li></ul></div>
+      <div class="card stage"><div class="scene"><img class="bg" src="img/shot_roof.jpg?v8" alt="Dach-Nudelbar"></div><h3>Dach-Nudelbar</h3><ul><li>Wassertank, Satellitenschüssel, Klimakästen und eine Nudelbar mit Dampf</li><li>Die Stadt glüht rot von unten, Regen prasselt aufs Dach</li><li>Später: Die Uhr über der Theke zählt die Rundenzeit</li></ul></div>
+      <div class="card stage"><div class="scene"><img class="bg" src="img/shot_market.jpg?v8" alt="Nachtmarkt"></div><h3>Nachtmarkt</h3><ul><li>Garküchen, Technikstand, Fässer und Lampions unter der Monorail-Trasse</li><li>Die Monorail donnert durch, der nasse Boden spiegelt alles</li><li>Später: Händler-Silhouetten im Hintergrund reagieren auf Treffer</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="tools" style="background:#0a0e13">
+  <div class="wrap">
+    <h2>Technik und Werkzeuge</h2>
+    <p class="lead" style="margin:0 0 20px">Alles läuft lokal auf deinem PC, kostenlos. Für den 2,5D-Look wechselt das Spiel vom flachen Canvas auf WebGL mit Three.js, wie in der Demo oben. Es läuft weiter im Browser und auf GitHub Pages.</p>
+    <div class="tools">
+      <div class="card"><h3>Lokal auf deinem PC</h3><ul>
+        <li><b>Z-Image Turbo + Pixel-LoRA:</b> Stages, Sprite-Sheets und Porträts. Alle Bilder auf dieser Seite stammen daher.</li>
+        <li><b>Ebenen getrennt generieren:</b> Skyline, Hochhäuser, Plattform und Vordergrund entstehen als eigene Bilder mit Greenscreen und werden freigestellt. So ist die Demo oben gebaut.</li>
+        <li><b>Three.js:</b> stellt die Ebenen in den 3D-Raum, baut Flugautos, Dampf, Regen und Funken als 3D-Objekte und pixelt alles zusammen.</li>
+        <li><b>Wan 2.2:</b> animiert eine Pose zu einem kurzen Clip, daraus werden Zwischenbilder, danach zurück aufs Pixelraster.</li>
+        <li><b>Tiefenschätzung in ComfyUI:</b> macht aus jedem Sprite eine Normal Map, damit das Neonlicht die Figuren färbt.</li>
+      </ul></div>
+      <div class="card"><h3>Brauchen wir PixelLab?</h3><ul>
+        <li><b>Nein.</b> PixelLab ist auf animierte Pixel-Figuren spezialisiert, kostet für ernsthafte Nutzung aber ein Abo, und die Figuren müssten dort hochgeladen werden.</li>
+        <li><b>Lokal reicht:</b> Die Sprite-Sheets auf dieser Seite liefern pro Figur sechs saubere Posen in einem Durchgang. Zwischenbilder kommen aus Wan 2.2, Ausreißer pixel ich von Hand nach.</li>
+        <li><b>Plan B:</b> Erst wenn eine Animation trotzdem flackert, lohnt sich ein Testmonat PixelLab nur für diese eine Animation.</li>
+      </ul></div>
+    </div>
+    <div class="scroll" style="margin-top:20px"><table>
+      <thead><tr><th>Animation je Kämpfer</th><th>Frames</th><th>Animation</th><th>Frames</th></tr></thead>
+      <tbody>
+        <tr><td>Stand</td><td>4</td><td>Treffer</td><td>2</td></tr>
+        <tr><td>Gehen</td><td>6</td><td>Flatlined</td><td>3</td></tr>
+        <tr><td>Ducken <span class="new">neu</span></td><td>2</td><td>Special A</td><td>4</td></tr>
+        <tr><td>Sprung</td><td>3</td><td>Special B</td><td>4</td></tr>
+        <tr><td>Schlag</td><td>3</td><td>Hack</td><td>3</td></tr>
+        <tr><td>Tritt</td><td>4</td><td>Ultimate</td><td>6</td></tr>
+        <tr><td>Block</td><td>2</td><td><b>Gesamt</b></td><td><b>46</b></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note" style="margin-top:8px">Heute hat jede Figur 5 Bilder, danach rund 46.</p>
+  </div>
+</section>
+
+<section class="band" id="next">
+  <div class="wrap cols">
+    <div>
+      <h2>Nächste Schritte</h2>
+      <div class="steps" style="grid-template-columns:minmax(0,1fr)">
+        <div class="card"><h3>Schritt 1: Der neue Look</h3><p class="desc">Die Demo oben wird zum Spiel: Neon-Plaza mit Flugautos, Dampf und Regen, Nova und Hollis mit vollem Frame-Set, Ducken, Controller, Stromkasten und Kisten. Online-Modus und CPU-Stufen ziehen mit um.</p></div>
+        <div class="card"><h3>Schritt 2: Specials, Hacks, Würfe</h3><p class="desc">Neue Gesten, RAM-Leiste, Hack-Menü in Zeitlupe, Ultimates, Packen und Werfen, Flatlined-Ende.</p></div>
+        <div class="card"><h3>Schritt 3: Der Rest</h3><p class="desc">Rix und Luxe, Dach-Nudelbar und Nachtmarkt mit eigenen zerstörbaren Objekten, Titel und Kämpferwahl.</p></div>
+      </div>
+    </div>
+    <div class="ask">
+      <h3>Was ich von dir brauche</h3>
+      <ol>
+        <li>Passen Nova und Luxe jetzt?</li>
+        <li>Fühlt sich die Tiefe in der Demo richtig an, und sind die Flugautos so besser?</li>
+        <li>Kaito und Bruto rauswerfen oder als Bonus-Kämpfer behalten?</li>
+        <li>Soll lokal zu zweit an einem Bildschirm (Kamera gegen Controller) mit rein?</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap">Konzeptbilder lokal erzeugt mit Z-Image Turbo und Pixel-Art-LoRAs in ComfyUI. Demo gebaut mit Three.js, Mockups aus denselben Bildern zusammengesetzt.</div></footer>
+<script type="module" src="demo.js?v=8"></script>
+
+<script>
+{
+  const roster=[
+    {id:'nova',name:'Nova',role:'Netrunnerin · Fernkampf und Hacks',desc:'Weite schwarze Techwear-Jacke bis zum Hals geschlossen, Cargohose, Stiefel, platinweißer Bob mit türkisen Spitzen, Cyber-Augen, Kabel im Nacken, Cyberdeck am Handgelenk.',a:'Datenpuls: Lichtball aus beiden Händen.',b:'Firewall: Schild, das einen Treffer zurückwirft.',u:'Systemabsturz: Gegner 3 Sekunden eingefroren, dann Schaden.'},
+    {id:'rix',name:'Rix',role:'Edgerunner · schnell, viele Combos',desc:'Orange Bomberjacke mit Reflexstreifen, ein Cyberarm aus Chrom, Undercut, klobige Sneaker.',a:'Kettenfaust: Cyberarm schießt vor und zieht den Gegner heran.',b:'Bodenschlag: Schockwelle über den Boden, nur Springen hilft.',u:'Overclock: Gegner 2 Sekunden in Zeitlupe, Rix trifft fünfmal.'},
+    {id:'hollis',name:'Hollis',role:'Survivor · Armbrust, zäh, kaum Chrom',desc:'Schulterlange zottelige Haare, Dreitagebart, abgewetzte Lederweste, rotes Halstuch, Motorradbrille, Armbrust mit Neonbolzen.',a:'Neonbolzen: gezielter Schuss quer über die Stage.',b:'Netzbolzen: EMP-Netz von oben, hält 1 Sekunde fest.',u:'Salve: Bolzenregen über die ganze Breite.'},
+    {id:'luxe',name:'Luxe',role:'Chrom-Diva · Bühnenshow, verletzlich für Hacks',desc:'Chromgesicht und Chromhände, magenta Visor-Augen, übergroßer schwarzer Couture-Mantel mit Stehkragen, weite Hose, Plateau-Stiefel, Holo-Headset.',a:'Schallwelle: Schrei ins Mikro, drückt den Gegner weg.',b:'Spiegelblitz: blendet, online wird der Gegner-Bildschirm kurz weiß.',u:'Zugabe: Lichtshow mit Flächenschaden, heilt Luxe etwas.'}
+  ];
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  document.getElementById('roster').innerHTML=roster.map(c=>`<article class="card">
+    <div class="who"><img src="img/pt_${c.id}.jpg" alt="Porträt ${esc(c.name)}"><div><h3>${esc(c.name)}</h3><div class="role">${esc(c.role)}</div><p class="desc">${esc(c.desc)}</p></div></div>
+    <div class="strip"><img src="img/${c.id}_strip.png" alt="Sprite-Entwürfe ${esc(c.name)}"></div>
+    <div class="moves"><div><span class="k">Special A</span><span>${esc(c.a)}</span></div><div><span class="k">Special B</span><span>${esc(c.b)}</span></div><div><span class="k">Ultimate</span><span>${esc(c.u)}</span></div></div>
+  </article>`).join('');
+
+}
+</script>
+</body>
+</html>

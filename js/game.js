@@ -1,0 +1,681 @@
+// Zoombrawl rules: two of four fighters, player 1 against the computer or a friend online.
+// Fixed 60 Hz steps in world units (2 units = 1 m). world.js draws, this file decides.
+// Online is host-authoritative: the host simulates and sends snapshots, the guest only sends input and draws.
+import * as W from './world.js?v=8';
+import { initPose } from './pose.js?v=4';
+
+const $ = id => document.getElementById(id);
+const FH = W.FH, STEP = 1000 / 60;
+const GRAV = 0.018, JUMP = 0.3, GAP = 1.9, RAM = 6;
+// walk in units per second; power scales damage; chrome scales how long hacks hold on them; hack is the cell price
+const CHARS = {
+  nova:   { name: 'NOVA',   walk: 4.8, power: 0.92, chrome: 1,   hack: 2, idle: { hz: 1.45, dip: 0.015, sway: 0.006 } },
+  hollis: { name: 'HOLLIS', walk: 4.0, power: 1.15, chrome: 0.5, hack: 3, idle: { hz: 0.55, dip: 0.011, sway: 0.005 } },
+  rix:    { name: 'RIX',    walk: 4.6, power: 1.0,  chrome: 1,   hack: 3, idle: { hz: 1.1, dip: 0.013, sway: 0.006 } },
+  luxe:   { name: 'LUXE',   walk: 4.3, power: 1.0,  chrome: 1.5, hack: 3, idle: { hz: 0.8, dip: 0.01, sway: 0.007 } },
+};
+const IDS = Object.keys(CHARS);
+const MOVES = {
+  punch:   { dur: 18, act: [5, 10], reach: 2.7, dmg: 7, high: true, hy: 0.74, ram: 0.4 },        // ducking dodges it
+  kick:    { dur: 26, act: [8, 15], reach: 3.2, dmg: 11, launch: 5, hy: 0.5, ram: 0.6 },         // sends the other one flying
+  airkick: { dur: 24, act: [4, 16], reach: 3.0, dmg: 9, launch: 5, hy: 0.45, dy: 3.0, ram: 0.5 },  // reaches down from the air
+  cpunch:  { dur: 16, act: [4, 9], reach: 2.6, dmg: 6, hy: 0.38, dy: 1.0, ram: 0.4 },            // from the crouch: hits low
+  sweep:   { dur: 30, act: [8, 15], reach: 3.3, dmg: 8, launch: 1.6, low: true, hy: 0.08, dy: 0.5, ram: 0.6 }, // under the guard; jump over it
+};
+// special A, the ranged attack: each fighter shoots something of their own
+const SHOT = {
+  nova:   { speed: 0.34, dmg: 8 },               // data shard
+  hollis: { speed: 0.5, dmg: 9 },                // crossbow bolt: fast
+  rix:    { speed: 0.28, dmg: 10, launch: 4 },   // chrome-fist shockwave: knocks away
+  luxe:   { speed: 0.26, dmg: 7, wide: true },   // sonic ring: too big to duck under
+};
+const ULT = { speed: 0.42, dmg: 24 };
+const HACKS = { left: ['short', 'KURZSCHLUSS'], up: ['glitch', 'GLITCH'], right: ['blackout', 'BLACKOUT'] };
+const DIFF = {
+  easy:   { label: 'LEICHT', think: [28, 50], block: 0.15, duck: 0.08, attack: 0.35, speed: 0.75, dmg: 0.7, special: 0.15, throw: 0.06, hack: 0, ult: 0.3 },
+  normal: { label: 'MITTEL', think: [14, 32], block: 0.4, duck: 0.15, attack: 0.55, speed: 0.9, dmg: 1, special: 0.25, throw: 0.12, hack: 0.05, ult: 0.7 },
+  hard:   { label: 'SCHWER', think: [6, 16], block: 0.65, duck: 0.25, attack: 0.75, speed: 1.05, dmg: 1.25, special: 0.35, throw: 0.2, hack: 0.1, ult: 1 },
+};
+const LAUNCH = { reel: 1, fly: 1, land: 1, down: 1, getup: 1 };
+const SAFE = { ...LAUNCH, ko: 1, held: 1 };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = k => 1 - (1 - k) * (1 - k);
+
+// ---------- state ----------
+let mode = 'menu', diffKey = 'normal', stageIdx = 0, stageW = 64, props = [];
+let myChar = 'nova', cpuChar = 'hollis', p2Char = 'hollis';
+let P, C, timer, msg, sub, msgT, over, overT, winner, stop, slow, steps = 0;
+const shots = [], events = []; let evId = 0;
+const fighter = (slot, ch, x, face, mul) => ({ slot, ch, name: CHARS[ch].name, x, y: 0, vx: 0, vy: 0, face, hp: 100, ram: 0, mul,
+  state: 'idle', t: 0, cool: 0, hitDone: false, flash: 0, zap: 0, glitch: 0, bo: 0, step: 0, rot: 0, ko: false, air: false });
+function reset() {
+  const c2 = mode === 'cpu' ? cpuChar : mode === 'host' ? p2Char : C?.ch ?? cpuChar;
+  P = fighter(0, myChar, -3.5, 1, 1); C = fighter(1, c2, 3.5, -1, mode === 'cpu' ? DIFF[diffKey].dmg : 1);
+  timer = 99; msg = 'FIGHT!'; sub = ''; msgT = 70; over = false; overT = 0; winner = null; stop = 0; slow = 0; shots.length = 0;
+  props.forEach(p => (p.hits = 0)); W.setProps(props.map(() => 0));
+  ai = {}; aiT = 0; for (const k of SHOTS) pend[k] = false;
+  W.snapCamera(0); dressSlots(P.ch, C.ch);
+}
+const lim = () => stageW / 2 - 1.5;
+const maxSep = () => 2 * W.halfW() - 3.4;          // both fighters always stay in the picture
+const setState = (f, s) => { f.state = s; f.t = 0; f.hitDone = false; };
+const faceFoe = (f, o) => { if (Math.abs(o.x - f.x) > 0.3) f.face = Math.sign(o.x - f.x); };
+const keepNear = (f, o) => { f.x = clamp(clamp(f.x, -lim(), lim()), o.x - maxSep(), o.x + maxSep()); };
+const power = f => CHARS[f.ch].power * f.mul;
+const invuln = o => SAFE[o.state] || o.state === 'throw' || o.state === 'hack' || (o.state === 'ult' && o.t < 32);
+const GRAB = 3.4;                                    // grab reach; the grabber lunges the rest of the way
+const canGrab = (f, o) => Math.abs(o.x - f.x) < GRAB && o.y <= 0.05 && !invuln(o) && f.y <= 0.05;
+function gainRam(f, n) {
+  if (!f || f.ram >= RAM) return;
+  f.ram = Math.min(RAM, f.ram + n);
+  if (f.ram >= RAM) call(f, 'RAM VOLL');
+}
+const call = (f, text) => emit({ k: 'call', text, slot: f.slot });
+
+function emit(e) {
+  e.id = ++evId; e.s = steps; events.push(e);
+  if (events.length > 40) events.shift();
+  play(e);
+}
+function play(e) {
+  if (e.k === 'hit') W.fx.hit(e.x, e.y, e.dir, e.by, e.heavy);
+  else if (e.k === 'block') W.fx.block(e.x, e.y, e.dir);
+  else if (e.k === 'land') W.fx.land(e.x, e.hard);
+  else if (e.k === 'prop') W.propHit(e.i, e.dir, e.broke);
+  else if (e.k === 'fire') W.fx.fire(e.x, e.y, e.dir, e.by, e.big);
+  else if (e.k === 'clash') W.fx.clash(e.x, e.y);
+  else if (e.k === 'grab') W.fx.grab(e.x, e.y);
+  else if (e.k === 'ult') W.fx.ult(e.x, e.by);
+  else if (e.k === 'hack') W.fx.hack(e.x, e.y, e.by);
+  else if (e.k === 'call') showCall(e.text, e.slot);
+}
+
+// ---------- one fighter, one step ----------
+function update(f, o, c, mul) {
+  f.t++;
+  if (f.flash > 0) f.flash--;
+  if (f.zap > 0) f.zap--;
+  if (f.cool > 0) f.cool--;
+  if (f.bo > 0) f.bo--;
+  const raw = c;
+  if (f.glitch > 0) { f.glitch--; c = { ...c, left: c.right, right: c.left }; }   // glitched: left and right swapped
+  if (LAUNCH[f.state]) return flight(f, o);
+  switch (f.state) {
+    case 'ko': case 'win': case 'held': return;
+    case 'stun':                                     // frozen by a short circuit
+      if (f.t >= f.stunT) { if (f.y > 0) { setState(f, 'jump'); f.air = true; f.vx = f.vy = 0; } else setState(f, 'idle'); }
+      return;
+    case 'hit':
+      f.x = clamp(f.x + f.vx, -lim(), lim()); f.vx *= 0.82;
+      if (f.t >= 16) setState(f, 'idle');
+      return;
+    case 'punch': case 'kick': case 'cpunch': case 'sweep': {
+      const m = MOVES[f.state];
+      if (f.t >= m.act[0] && f.t <= m.act[1] && !f.hitDone) strike(f, o, m);
+      if (f.t >= m.dur) setState(f, 'idle');
+      return;
+    }
+    case 'special': if (f.t === 9) fire(f, false); if (f.t >= 26) setState(f, 'idle'); return;
+    case 'ult': if (f.t === 32) fire(f, true); if (f.t >= 48) setState(f, 'idle'); return;
+    case 'grab':
+      if (f.t < 4 && Math.abs(o.x - f.x) > GAP + 0.2) { f.x += f.face * 0.18; keepNear(f, o); }
+      if (f.t === 4) tryGrab(f, o, c); else if (f.t >= 24) setState(f, 'idle');
+      return;
+    case 'throw': return throwing(f, o, c);
+    case 'hack': return hacking(f, o, raw);
+    case 'jump': case 'airkick': {
+      if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceFoe(f, o); }
+      if (f.state === 'airkick') { const m = MOVES.airkick; if (f.t >= m.act[0] && f.t <= m.act[1] && !f.hitDone) strike(f, o, m); }
+      f.vy -= GRAV; f.y += f.vy; f.x += f.vx; keepNear(f, o);
+      if (f.y <= 0) { f.y = 0; f.vy = f.vx = 0; setState(f, 'idle'); faceFoe(f, o); emit({ k: 'land', x: f.x, hard: false }); }
+      return;
+    }
+  }
+  // free to act: idle, walk, block, duck
+  const want = c.left === c.right ? 0 : c.left ? -1 : 1, sp = (c.speed ?? 1) * CHARS[f.ch].walk / 60;
+  if (c.ult && f.ram >= RAM) {
+    setState(f, 'ult'); f.ram = 0; faceFoe(f, o); emit({ k: 'ult', x: f.x, by: f.ch }); call(f, 'ULTIMATE'); return;
+  }
+  if (c.hack && f.ram >= CHARS[f.ch].hack) {         // the world stops while the hacker picks a hack
+    setState(f, 'hack'); f.hk = { left: !raw.left, up: !raw.up, right: !raw.right };
+    emit({ k: 'hack', x: f.x, y: FH * 0.9, by: f.ch }); return;
+  }
+  if (c.throw || (c.special && canGrab(f, o))) { faceFoe(f, o); setState(f, 'grab'); return; }
+  if (c.jump) { setState(f, 'jump'); f.air = false; f.vy = JUMP; f.vx = want * sp * 1.1; faceFoe(f, o); return; }
+  if (c.special && f.cool <= 0 && !shots.some(s => s.o === f.slot)) { faceFoe(f, o); setState(f, 'special'); f.cool = 34; return; }
+  if ((c.punch || c.kick) && f.cool <= 0) {
+    const low = c.duck || f.state === 'duck';
+    const k = c.kick ? (low ? 'sweep' : 'kick') : (low ? 'cpunch' : 'punch');
+    faceFoe(f, o); setState(f, k); f.cool = MOVES[k].dur + 4; return;
+  }
+  if (c.block) { if (f.state !== 'block') setState(f, 'block'); faceFoe(f, o); return; }
+  if (c.duck) { if (f.state !== 'duck') setState(f, 'duck'); faceFoe(f, o); return; }
+  if (want) {
+    const x0 = f.x; f.x += want * sp; keepNear(f, o);
+    if (Math.abs(f.x - x0) > 1e-4) {                 // face the foe all the time: stepping away is a backstep, not a turn
+      faceFoe(f, o);
+      const st = want === f.face ? 'walk' : 'back';
+      if (f.state !== st) setState(f, st);
+      f.step += Math.abs(f.x - x0); return;
+    }
+  }
+  if (f.state !== 'idle') setState(f, 'idle');
+  faceFoe(f, o);
+}
+
+function strike(f, o, m) {
+  const dx = (o.x - f.x) * f.face;
+  if (dx < -0.3 || dx > m.reach || Math.abs(o.y - f.y) > (m.dy ?? 1.9) || invuln(o)) return;
+  if (m.high && o.state === 'duck') return;
+  f.hitDone = true;
+  const hx = o.x - f.face * 0.45, hy = o.y + FH * m.hy, dmg = Math.round(m.dmg * power(f));
+  if (o.state === 'block' && !m.low) {               // guarded: a little damage, a little push, no stagger (a sweep goes under)
+    o.hp = Math.max(0, o.hp - Math.round(dmg * 0.2));
+    o.x = clamp(o.x + f.face * 0.3, -lim(), lim()); o.flash = 6; stop = 3; gainRam(o, 0.5);
+    emit({ k: 'block', x: hx, y: hy, dir: f.face });
+    if (o.hp <= 0) { launch(o, f.face, 5, f); ko(o, f); }
+    return;
+  }
+  o.hp = Math.max(0, o.hp - dmg); o.flash = 8; stop = m.launch ? 6 : 4; gainRam(f, m.ram); gainRam(o, 0.2);
+  emit({ k: 'hit', x: hx, y: hy, dir: f.face, by: f.ch, heavy: !!m.launch });
+  if (o.hp <= 0) { launch(o, f.face, 5, f); ko(o, f); }
+  else if (m.launch || o.y > 0.3 || o.state === 'stun') launch(o, f.face, m.launch || 4, f);
+  else { setState(o, 'hit'); o.vx = f.face * 0.07; o.face = -f.face; }
+}
+
+// ---------- ranged attacks ----------
+function fire(f, big) {
+  const sp = big ? ULT : SHOT[f.ch], x = f.x + f.face * 1.1, y = FH * (big ? 0.55 : 0.62);
+  shots.push({ o: f.slot, ch: f.ch, x, y, vx: f.face * sp.speed, dmg: Math.round(sp.dmg * power(f)), launch: big ? 8 : sp.launch || 0,
+    big, wide: big || !!sp.wide, life: 150 });
+  emit({ k: 'fire', x, y, dir: f.face, by: f.ch, big });
+}
+function updateShots() {
+  for (const s of shots) {
+    if (s.dead) continue;
+    s.x += s.vx; s.life--;
+    const tgt = s.o === 0 ? C : P, own = s.o === 0 ? P : C;
+    const q = shots.find(q => q !== s && !q.dead && q.o !== s.o && Math.abs(q.x - s.x) < 0.9);
+    if (q) {                                          // two shots meet: they cancel, an ultimate eats a normal one
+      if (!s.big || q.big) s.dead = true;
+      if (!q.big || s.big) q.dead = true;
+      emit({ k: 'clash', x: (s.x + q.x) / 2, y: s.y });
+      if (s.dead) continue;
+    }
+    if (Math.abs(tgt.x - s.x) < (s.big ? 1.3 : 0.8) && s.y > tgt.y - 0.3 && s.y < tgt.y + FH && !invuln(tgt)
+        && !(tgt.state === 'duck' && !s.wide)) { s.dead = true; shotHit(s, tgt, own); continue; }
+    if (s.life <= 0 || Math.abs(s.x) > stageW / 2 + 4) s.dead = true;
+  }
+  for (let i = shots.length - 1; i >= 0; i--) if (shots[i].dead) shots.splice(i, 1);
+}
+function shotHit(s, tgt, own) {
+  const dir = Math.sign(s.vx);
+  if (tgt.state === 'block' && tgt.face === -dir) {
+    tgt.hp = Math.max(0, tgt.hp - Math.round(s.dmg * (s.big ? 0.33 : 0.2)));
+    tgt.x = clamp(tgt.x + dir * 0.4, -lim(), lim()); tgt.flash = 6; stop = 3; gainRam(tgt, 0.5);
+    emit({ k: 'block', x: s.x, y: s.y, dir });
+    if (tgt.hp <= 0) { launch(tgt, dir, 6, own); ko(tgt, own); }
+    return;
+  }
+  tgt.hp = Math.max(0, tgt.hp - s.dmg); tgt.flash = 8; stop = s.big ? 8 : 4; gainRam(own, 0.3); gainRam(tgt, 0.2);
+  emit({ k: 'hit', x: s.x, y: s.y, dir, by: s.ch, heavy: s.big || !!s.launch });
+  if (tgt.hp <= 0) { launch(tgt, dir, 6, own); ko(tgt, own); }
+  else if (s.launch || tgt.y > 0.3 || tgt.state === 'stun') launch(tgt, dir, s.launch || 4, own);
+  else { setState(tgt, 'hit'); tgt.vx = dir * 0.06; tgt.face = -dir; }
+}
+
+// ---------- grab and throw: up over the shoulder, behind you, or wherever you lean ----------
+function tryGrab(f, o, c) {
+  if (!canGrab(f, o)) return;
+  setState(o, 'held'); o.vx = o.vy = 0;
+  f.side = Math.sign(o.x - f.x) || f.face;
+  f.tdir = c.left !== c.right ? (c.left ? -1 : 1) : -f.side;
+  setState(f, 'throw'); f.face = -f.tdir;
+  emit({ k: 'grab', x: (f.x + o.x) / 2, y: FH * 0.6 });
+}
+function throwing(f, o, c) {
+  const T = 12;
+  if (f.t <= T) {
+    if (f.t < 8 && c.left !== c.right) { f.tdir = c.left ? -1 : 1; f.face = -f.tdir; }
+    const k = f.t / T, x0 = f.x + f.side * 1.1, x1 = f.x + f.tdir * 0.7;
+    o.x = x0 + (x1 - x0) * ease(k); o.y = FH * 0.6 * Math.sin(Math.PI * Math.min(1, k * 0.95));
+    o.rot = f.tdir * k * 1.2; o.face = -f.tdir;
+  }
+  if (f.t === T) {
+    o.hp = Math.max(0, o.hp - Math.round(12 * power(f))); o.flash = 8; stop = 5;
+    emit({ k: 'hit', x: o.x, y: o.y + FH * 0.4, dir: f.tdir, by: f.ch, heavy: true }); call(f, 'GEWORFEN!');
+    gainRam(f, 0.7); gainRam(o, 0.2);
+    launch(o, f.tdir, 7.5, f, true);
+    if (o.hp <= 0) ko(o, f);
+  }
+  if (f.t >= 24) { setState(f, 'idle'); faceFoe(f, o); }
+}
+
+// ---------- hacks: pick left, up or right while the world stands still ----------
+function hacking(f, o, c) {
+  for (const k of ['left', 'up', 'right']) {
+    if (!c[k]) f.hk[k] = true;                       // a direction must be pressed fresh, not still held from before
+    else if (f.hk[k]) { applyHack(f, o, k); return; }
+  }
+  if (f.t >= 150) setState(f, 'idle');              // nothing picked: no cost
+}
+function applyHack(f, o, dir) {
+  const [kind, label] = HACKS[dir], m = CHARS[o.ch].chrome;
+  f.ram = Math.max(0, f.ram - CHARS[f.ch].hack);
+  if (kind === 'short') {
+    if (!SAFE[o.state]) { setState(o, 'stun'); o.stunT = Math.round(60 * m); o.zap = o.stunT; o.vx = 0; }
+    else o.zap = Math.round(60 * m);
+  } else if (kind === 'glitch') o.glitch = Math.round(180 * m);
+  else o.bo = Math.round(120 * m);
+  emit({ k: 'hack', x: o.x, y: FH * 0.6, by: f.ch }); call(f, label);
+  setState(f, 'idle');
+}
+
+// knocked away: reel, fly, slam into the nearest breakable behind (or just land), lie, get up
+function launch(o, dir, dist, by, thrown = false) {
+  setState(o, thrown ? 'fly' : 'reel'); o.face = -dir; o.dir = dir; o.vx = o.vy = 0; o.x0 = o.x; o.y0 = o.y; o.by = by;
+  let tg = -1, best = 1e9;
+  props.forEach((b, i) => {
+    const d = (b.x - o.x) * dir;
+    if (b.hits < b.hp && d > 0.5 && d < dist + 0.6 + b.w * 0.5 && d < best) { best = d; tg = i; }
+  });
+  o.tg = tg;
+  let x1 = tg >= 0 ? props[tg].x - dir * Math.max(0.3, flyW[o.slot] * 0.5 - props[tg].w * 0.3) : o.x + dir * dist;
+  if ((x1 - o.x) * dir < 0.4) x1 = o.x + dir * 0.4;
+  o.x1 = clamp(x1, -lim(), lim());
+  o.slide = Math.min(0.45, Math.abs(o.x1 - o.x0) * 0.3);
+  if (thrown) { o.xa = o.x; o.fd = Math.round(10 + Math.abs(o.x1 - o.xa) * 2.4); }
+}
+const PROP_DMG = { cab: [3, 6], vend: [3, 5], cr: [2, 2] };
+function flight(f, o) {
+  const dir = f.dir;
+  if (f.state === 'reel') {
+    const k = Math.min(1, f.t / 8);
+    f.x = f.x0 + dir * f.slide * ease(k); f.y = f.y0;
+    if (k >= 1) { setState(f, 'fly'); f.xa = f.x; f.fd = Math.round(10 + Math.abs(f.x1 - f.xa) * 2.4); }
+  } else if (f.state === 'fly') {
+    const k = Math.min(1, f.t / f.fd);
+    f.x = f.xa + (f.x1 - f.xa) * k;
+    f.y = FH * (0.1 + 0.32 * Math.sin(Math.PI * Math.min(1, k * 1.15))) + f.y0 * (1 - k);
+    f.rot = dir * (0.5 - k) * 0.3;
+    if (k < 1) return;
+    f.ly = f.y; let broke = false;
+    if (f.tg >= 0) {                                 // crashed into a prop: it takes a hit, and so does the fighter
+      const b = props[f.tg]; b.hits++; broke = b.hits >= b.hp;
+      emit({ k: 'prop', i: f.tg, dir, broke });
+      f.hp = Math.max(0, f.hp - PROP_DMG[b.kind][broke ? 1 : 0]); f.flash = 6; stop = broke ? 7 : 5;
+      if (b.kind === 'cab' && broke) f.zap = 54;     // a breaking power cabinet shocks whoever broke it
+      if (broke) gainRam(f.by, 1);                   // wrecking the stage pays the one who did the throwing
+      if (f.hp <= 0 && !f.ko) ko(f, o);
+    }
+    f.bounce = f.tg >= 0 && !broke;                  // bounce off what holds, crash through what breaks
+    f.xb = clamp(f.x + dir * (f.bounce ? -0.9 : broke ? 1.3 : 0.7), -lim(), lim());
+    f.ld = f.bounce ? 18 : broke ? 14 : 11;
+    setState(f, 'land');
+  } else if (f.state === 'land') {
+    const k = Math.min(1, f.t / f.ld);
+    f.x = f.x1 + (f.xb - f.x1) * ease(k);
+    f.y = f.ly * (1 - k * k) + (f.bounce ? FH * 0.08 * Math.sin(Math.PI * k) : 0);
+    f.rot = -dir * 0.18 * k;
+    if (k >= 1) { setState(f, 'down'); f.y = 0; f.rot = 0; f.dd = f.zap > 0 ? 70 : 45; emit({ k: 'land', x: f.x, hard: true }); }
+  } else if (f.state === 'down') {
+    const k = f.t / f.dd;
+    f.y = k < 0.12 ? Math.sin(k / 0.12 * Math.PI) * 0.12 : 0;
+    if (f.t >= f.dd) { f.y = 0; setState(f, f.ko ? 'ko' : 'getup'); }
+  } else if (f.state === 'getup' && f.t >= 20) { setState(f, 'idle'); faceFoe(f, o); }
+}
+function separate() {
+  const ok = f => !LAUNCH[f.state] && !['ko', 'held', 'throw'].includes(f.state);
+  if (!ok(P) || !ok(C) || Math.abs(P.y - C.y) > 1.5) return;
+  const d = C.x - P.x;
+  if (Math.abs(d) >= GAP) return;
+  const s = Math.sign(d) || P.face, push = (GAP - Math.abs(d)) / 2, L = lim();
+  P.x = clamp(P.x - s * push, -L, L); C.x = clamp(C.x + s * push, -L, L);
+  if (Math.abs(C.x - P.x) < GAP - 1e-3) {           // pinned at the stage end: the other one gives way
+    if (Math.abs(P.x) >= L - 1e-6) C.x = P.x + s * GAP; else P.x = C.x - s * GAP;
+  }
+}
+function ko(loser, by) {
+  loser.ko = true;
+  if (over) return;
+  over = true; winner = by; msg = 'K.O.'; sub = by.name + ' GEWINNT'; msgT = 1e9; slow = 60;
+}
+function timeUp() {
+  over = true; msg = 'ZEIT!'; msgT = 1e9;
+  if (P.hp === C.hp) { winner = null; sub = 'UNENTSCHIEDEN'; } else { winner = P.hp > C.hp ? P : C; sub = winner.name + ' GEWINNT'; }
+}
+
+// ---------- computer opponent ----------
+let ai = {}, aiT = 0;
+function cpu() {
+  for (const k of SHOTS) ai[k] = false;
+  const d = DIFF[diffKey];
+  if (C.state === 'hack') {
+    if (C.t > 24 && !ai.left && !ai.up && !ai.right) { const r = Math.random(); ai[r < 0.45 ? 'left' : r < 0.7 ? 'up' : 'right'] = true; }
+    return;
+  }
+  if (--aiT > 0) return;
+  aiT = ((d.think[0] + Math.random() * (d.think[1] - d.think[0])) * (C.bo > 0 ? 3 : 1)) | 0;   // blacked out: slow to react
+  const dist = Math.abs(P.x - C.x), toward = P.x < C.x ? 'left' : 'right', away = toward === 'left' ? 'right' : 'left';
+  for (const k in ai) delete ai[k];                  // in place: step() already holds this object as the CPU's input
+  ai.speed = d.speed;
+  if (SAFE[C.state]) return;
+  if (SAFE[P.state] && dist < 4.5) { aiT = 10; return; }          // no point hitting someone who is down
+  const r = Math.random();
+  const inc = shots.find(s => s.o === 0 && Math.sign(s.vx) === Math.sign(C.x - s.x) && Math.abs(C.x - s.x) < 6);
+  if (inc && r < d.block + 0.15) {
+    const q = Math.random();
+    if (q < 0.4) ai.jump = true; else if (q < 0.7 && !inc.wide) ai.duck = true; else ai.block = true;
+    aiT = 14; return;
+  }
+  if (C.ram >= RAM && dist < 10 && Math.random() < d.ult) { ai.ult = true; return; }
+  if (C.ram >= CHARS[C.ch].hack && Math.random() < d.hack) { ai.hack = true; return; }
+  if (P.state === 'sweep' && dist < 3.8 && r < d.block + 0.1) { ai.jump = true; aiT = 16; return; }   // hop over a sweep
+  if ((MOVES[P.state] || P.state === 'grab') && dist < 3.6) {
+    if (r < d.block && P.state !== 'grab') { ai.block = true; aiT = 18; return; }
+    if (P.state === 'punch' && r < d.block + d.duck) { ai.duck = true; aiT = 16; return; }
+  }
+  if (dist > 4.5) {
+    if (Math.random() < d.special && !shots.some(s => s.o === 1)) { ai.special = true; return; }
+    ai[toward] = true; if (Math.random() < 0.06) ai.jump = true; return;
+  }
+  if (dist > 3.0) { ai[toward] = true; if (Math.random() < 0.06) ai.jump = true; return; }
+  if (dist < 2.6 && Math.random() < d.throw) { ai.throw = true; if (Math.random() < 0.5) ai[away] = true; return; }
+  if (P.state === 'duck' && r < d.attack) { ai.duck = true; ai[Math.random() < 0.5 ? 'kick' : 'punch'] = true; return; }   // low attacks for a ducker
+  if (r < d.attack) { if (dist > 2.4 || Math.random() < 0.4) ai.kick = true; else ai.punch = true; if (Math.random() < 0.15) ai.duck = true; }
+  else if (r < d.attack + 0.15) ai[away] = true;
+  else if (r < d.attack + 0.22) ai.duck = true;
+  else ai.block = true;
+}
+
+// ---------- input: keyboard, gamepad, body; one-shots wait in pend until a step uses them ----------
+const keys = {}, pad = {}, poseIn = {}, remote = {}, pend = {}, latch = {};   // latch: a held key tapped between two steps still counts once
+const SHOTS = ['punch', 'kick', 'jump', 'special', 'throw', 'hack', 'ult'];
+const HELD = ['left', 'right', 'up', 'block', 'duck'];
+function gather() {
+  const S = [keys, pad, poseIn], c = {};
+  for (const s of S) for (const k of SHOTS) if (s[k]) { pend[k] = true; s[k] = false; }
+  for (const k of HELD) { c[k] = S.some(s => s[k]) || !!latch[k]; latch[k] = false; }
+  for (const k of SHOTS) c[k] = pend[k];
+  return c;
+}
+const KEYS = { a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right', w: 'up', arrowup: 'up', l: 'block', s: 'duck', arrowdown: 'duck' };
+const TAPS = { j: 'punch', k: 'kick', w: 'jump', ' ': 'jump', arrowup: 'jump', u: 'special', i: 'throw', h: 'hack', o: 'ult' };
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (KEYS[k]) keys[KEYS[k]] = latch[KEYS[k]] = true;
+  if (!e.repeat) {
+    if (TAPS[k]) keys[TAPS[k]] = true;
+    if (k === 'enter' && isOver()) restart();
+    if (k === 'escape' && mode !== 'menu') showMenu();
+  }
+  if (mode !== 'menu' && (k === ' ' || k.startsWith('arrow'))) e.preventDefault();
+});
+addEventListener('keyup', e => { const k = KEYS[e.key.toLowerCase()]; if (k) keys[k] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+// Xbox layout: X punch, A kick, B special, Y or LB throw, RB block, LT hack (stick picks), RT ultimate, up jumps
+const padPrev = [];
+let padUp = false;
+function pollPad() {
+  const gp = [...(navigator.getGamepads?.() || [])].find(g => g && g.connected);
+  if (!gp) { pad.left = pad.right = pad.up = pad.block = pad.duck = false; return; }
+  const b = i => !!gp.buttons[i]?.pressed, ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+  pad.left = ax < -0.4 || b(14); pad.right = ax > 0.4 || b(15);
+  pad.up = ay < -0.6 || b(12); pad.duck = ay > 0.6 || b(13); pad.block = b(5);
+  if (pad.up && !padUp) pad.jump = true;
+  padUp = pad.up;
+  const edge = (i, fn) => { const now = b(i); if (now && !padPrev[i]) fn(); padPrev[i] = now; };
+  edge(2, () => (pad.punch = true)); edge(0, () => (pad.kick = true)); edge(1, () => (pad.special = true));
+  edge(3, () => (pad.throw = true)); edge(4, () => (pad.throw = true));
+  edge(6, () => (pad.hack = true)); edge(7, () => (pad.ult = true));
+  edge(9, () => { if (mode === 'menu') startCpu('normal'); else if (isOver()) restart(); });
+  edge(8, () => { if (mode !== 'menu') showMenu(); });
+}
+
+// ---------- the fixed step ----------
+const NONE = {};
+function step() {
+  steps++;
+  const c1 = gather();
+  if (mode === 'guest') { sendInput(c1); return; }
+  if (mode === 'menu') { for (const k of SHOTS) pend[k] = false; return; }
+  if (msgT > 0 && !over) msgT--;
+  const live = !over && msgT < 40;
+  const c2 = mode === 'cpu' ? ai : remote;
+  const hk = P.state === 'hack' ? P : C.state === 'hack' ? C : null;
+  if (hk && live) {                                  // hack: only the hacker moves
+    if (hk === C && mode === 'cpu') cpu();
+    update(hk, hk === P ? C : P, hk === P ? c1 : c2, 1);
+    clearShots();
+  } else if (stop > 0) stop--;
+  else if (slow > 0 && slow-- % 2) { /* K.O. slow motion: every other step stands still */ }
+  else {
+    if (mode === 'cpu') cpu();
+    update(P, C, live ? c1 : NONE);
+    update(C, P, live ? c2 : NONE);
+    separate(); updateShots();
+    clearShots();
+    if (live) { timer -= 1 / 60; if (timer <= 0) { timer = 0; timeUp(); } }
+    if (over && ++overT > 50 && winner && ['idle', 'walk', 'block', 'duck'].includes(winner.state) && winner.y <= 0) setState(winner, 'win');
+  }
+  if (mode === 'host') net.send({ t: 's', s: snap() });
+}
+function clearShots() { for (const k of SHOTS) pend[k] = remote[k] = false; }
+
+// ---------- what gets drawn ----------
+function frameOf(f) {
+  switch (f.state) {
+    case 'walk': return Math.floor(f.step / 0.42) % 2 ? 'walk2' : 'walk';
+    case 'back': return Math.floor(f.step / 0.42) % 2 ? 'back2' : 'back';
+    case 'cpunch': return f.t >= 2 && f.t <= 12 ? 'cpunch' : 'crouch';
+    case 'sweep': return f.t >= 4 && f.t <= 22 ? 'sweep' : 'crouch';
+    case 'block': return 'block';
+    case 'duck': return 'crouch';
+    case 'punch': return f.t >= 2 && f.t <= 13 ? 'punch' : 'idle';
+    case 'kick': return f.t >= 4 && f.t <= 20 ? 'kick' : 'idle';
+    case 'jump': return 'jump';
+    case 'airkick': return f.t <= MOVES.airkick.dur ? 'airkick' : 'jump';
+    case 'hit': case 'reel': case 'held': case 'stun': return 'hit';
+    case 'fly': case 'land': return 'fly';
+    case 'down': case 'ko': return 'down';
+    case 'getup': return 'getup';
+    case 'win': return 'win';
+    case 'special': return f.t >= 6 ? 'special' : 'idle';
+    case 'ult': return f.t < 32 ? 'ult' : 'special';
+    case 'grab': return 'grab';
+    case 'throw': return 'throw';
+    case 'hack': return 'hack';
+    default: return 'idle';
+  }
+}
+const r3 = v => Math.round(v * 1000) / 1000;
+const look = f => ({ ch: f.ch, x: r3(f.x), y: r3(f.y), face: f.face, frame: frameOf(f), rot: r3(f.rot || 0), flash: f.flash, zap: f.zap,
+  glitch: f.glitch, bo: f.bo, moving: f.state === 'walk' || f.state === 'back', hp: f.hp, ram: r3(f.ram) });
+const shotLook = () => shots.map(s => ({ x: r3(s.x), y: r3(s.y), ch: s.ch, big: s.big, d: Math.sign(s.vx) }));
+const hackSlot = () => (P.state === 'hack' ? 0 : C.state === 'hack' ? 1 : -1);
+const snap = () => ({ P: look(P), C: look(C), sh: shotLook(), hk: hackSlot(), tm: r3(timer), msg, sub, mt: msgT, over, st: STAGES[stageIdx][0],
+  h: props.map(p => p.hits), ev: events.filter(e => steps - e.s < 20), n: evId });
+
+// ---------- online (PeerJS, host-authoritative) ----------
+const PREFIX = 'zoombrawl-v1-';
+const net = { peer: null, conn: null, code: '', send(m) { if (this.conn && this.conn.open) this.conn.send(m); } };
+const netInfo = $('netInfo'), linkEl = $('link');
+let gs = null, lastEv = -1, lost = false;           // guest: latest snapshot, last played event
+const gc = SHOTS.map(() => 0), rc = SHOTS.map(() => 0);
+function sendInput(c) {
+  SHOTS.forEach((k, i) => { if (c[k]) gc[i]++; pend[k] = false; });
+  net.send({ t: 'i', l: c.left, r: c.right, u: c.up, b: c.block, d: c.duck, c: gc });
+}
+function takeInput(m) {                             // counters survive lost packets: a press counts once, late or not
+  remote.left = !!m.l; remote.right = !!m.r; remote.up = !!m.u; remote.block = !!m.b; remote.duck = !!m.d;
+  SHOTS.forEach((k, i) => { if ((m.c?.[i] ?? 0) > rc[i]) { remote[k] = true; rc[i] = m.c[i]; } });
+}
+function applySnap(s) {
+  gs = s;
+  if (s.st !== STAGES[stageIdx][0] || stagePending) {
+    if (!stagePending) { stageIdx = STAGES.findIndex(x => x[0] === s.st); loadStage(s.st); }
+    lastEv = s.n; return;
+  }
+  if (lastEv < 0) lastEv = s.n;
+  for (const e of s.ev) if (e.id > lastEv) { play(e); lastEv = e.id; }
+  lastEv = Math.max(lastEv, s.n);
+  const ps = W.propStates();
+  if (s.h.some((h, i) => h !== ps[i])) W.setProps(s.h);
+  dressSlots(s.P.ch, s.C.ch);
+}
+const newCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random() * 32 | 0]).join('');
+function closeNet() { try { net.conn?.close(); net.peer?.destroy(); } catch (e) { /* already gone */ } net.conn = net.peer = null; }
+function hostRoom() {
+  if (!window.Peer) { netInfo.textContent = 'Das Online-Modul konnte nicht laden. Prüf deine Internetverbindung.'; return; }
+  closeNet(); const code = newCode();
+  netInfo.textContent = 'Erstelle Raum…'; linkEl.textContent = '';
+  net.peer = new Peer(PREFIX + code);
+  net.peer.on('open', () => {
+    net.code = code;
+    netInfo.textContent = `Raumcode ${code}. Schick deinem Freund den Link oder den Code und warte hier.`;
+    linkEl.textContent = location.origin + location.pathname + '?room=' + code;
+  });
+  net.peer.on('connection', c => {
+    if (net.conn) { c.close(); return; }
+    net.conn = c;
+    c.on('open', () => { rc.fill(0); mode = 'host'; p2Char = myChar === 'hollis' ? 'nova' : 'hollis'; reset(); hideMenu(); });
+    c.on('data', m => {
+      if (m.t === 'i') takeInput(m);
+      if (m.t === 'h' && CHARS[m.ch]) { p2Char = m.ch; reset(); }
+      if (m.t === 'r' && over) reset();
+    });
+    c.on('close', () => { net.conn = null; if (mode === 'host' && !over) { over = true; msg = 'VERBINDUNG WEG'; sub = ''; msgT = 1e9; } });
+  });
+  net.peer.on('error', e => { netInfo.textContent = 'Fehler: ' + e.type + '. Versuch es nochmal.'; });
+}
+function joinRoom(code) {
+  if (!window.Peer) { netInfo.textContent = 'Das Online-Modul konnte nicht laden. Prüf deine Internetverbindung.'; return; }
+  code = (code || '').toUpperCase().trim();
+  if (code.length !== 5) { netInfo.textContent = 'Der Raumcode hat 5 Zeichen.'; return; }
+  closeNet(); netInfo.textContent = `Verbinde mit Raum ${code}…`;
+  net.peer = new Peer();
+  net.peer.on('open', () => {
+    const c = net.peer.connect(PREFIX + code, { reliable: false, serialization: 'json' });
+    c.on('open', () => { net.conn = c; net.code = code; mode = 'guest'; gs = null; lastEv = -1; lost = false; c.send({ t: 'h', ch: myChar }); hideMenu(); });
+    c.on('data', m => { if (m.t === 's') applySnap(m.s); });
+    c.on('close', () => { net.conn = null; lost = true; });
+  });
+  net.peer.on('error', e => { netInfo.textContent = e.type === 'peer-unavailable' ? `Raum ${code} nicht gefunden. Code prüfen.` : 'Fehler: ' + e.type; });
+}
+
+// ---------- menu, fighters, stages, restart ----------
+const STAGES = W.STAGES, menu = $('menu'), hudEl = $('hud'), stageBtn = $('stageBtn'), box = $('stageBox');
+let stageQ = Promise.resolve(), stagePending = 0;    // stage loads run one after another
+function loadStage(key) {
+  stagePending++;
+  stageQ = stageQ.then(async () => {
+    const info = await W.setStage(key);
+    stageW = info.W; props = info.props.map(p => ({ ...p, hits: 0 }));
+    if (mode !== 'guest') reset();
+  }).catch(e => console.error(e)).finally(() => { stagePending--; });
+  return stageQ;
+}
+const isOver = () => (mode === 'guest' ? !!gs?.over || lost : over);
+function restart() {
+  if (mode === 'guest') { if (!lost) net.send({ t: 'r' }); return; }
+  if (mode === 'cpu' || mode === 'host') reset();
+}
+function startCpu(d) { diffKey = d; mode = 'cpu'; reset(); hideMenu(); }
+function hideMenu() { menu.hidden = true; hudEl.hidden = false; document.activeElement?.blur(); }
+function showMenu() {
+  closeNet(); mode = 'menu'; gs = null; lost = false; reset();
+  menu.hidden = false; hudEl.hidden = true; netInfo.textContent = ''; linkEl.textContent = '';
+}
+function pickChar(row, id) {
+  if (row === 1) { myChar = id; if (cpuChar === id) cpuChar = IDS.find(x => x !== id); }
+  else cpuChar = id;
+  document.querySelectorAll('[data-p1]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p1 === myChar)));
+  document.querySelectorAll('[data-p2]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p2 === cpuChar)));
+  if (mode === 'menu') reset();
+}
+document.querySelectorAll('[data-p1]').forEach(b => (b.onclick = () => pickChar(1, b.dataset.p1)));
+document.querySelectorAll('[data-p2]').forEach(b => (b.onclick = () => pickChar(2, b.dataset.p2)));
+document.querySelectorAll('[data-d]').forEach(b => (b.onclick = () => startCpu(b.dataset.d)));
+$('host').onclick = hostRoom;
+$('join').onclick = () => joinRoom($('code').value);
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom($('code').value); });
+stageBtn.onclick = () => {
+  stageIdx = (stageIdx + 1) % STAGES.length;
+  stageBtn.textContent = 'STAGE: ' + STAGES[stageIdx][1];
+  loadStage(STAGES[stageIdx][0]);
+};
+const qRoom = new URLSearchParams(location.search).get('room');
+if (qRoom) { $('code').value = qRoom.toUpperCase(); netInfo.textContent = `Einladung zu Raum ${qRoom.toUpperCase()}. Kämpfer wählen, dann BEITRETEN drücken.`; }
+
+// ---------- HUD ----------
+const H = {}; for (const id of ['h1', 'h2', 'g1', 'g2', 't1', 't2', 'n1', 'n2', 'r1', 'r2', 'time', 'msg', 'sub', 'hint', 'call', 'hackMenu']) H[id] = $(id);
+for (const r of [H.r1, H.r2]) r.innerHTML = '<i>RAM</i>' + '<b></b>'.repeat(RAM);
+let lag1 = 100, lag2 = 100, shownMsg = '', callT = 0;
+function showCall(text, slot) { H.call.textContent = text; H.call.dataset.side = slot; H.call.classList.remove('pop'); void H.call.offsetWidth; H.call.classList.add('pop'); callT = 1.4; }
+function ramCells(el, ram, cost) {                 // the label says what the RAM is good for right now
+  const lab = ram >= RAM ? 'ULTI' : ram >= cost ? 'HACK' : 'RAM';
+  if (el.firstChild.textContent !== lab) el.firstChild.textContent = lab;
+  el.classList.toggle('ready', ram >= cost);
+  el.querySelectorAll('b').forEach((b, i) => { b.className = ram >= i + 1 ? 'on' : ram > i ? 'part' : ''; if (ram > i && ram < i + 1) b.style.setProperty('--p', (ram - i).toFixed(2)); });
+  el.classList.toggle('full', ram >= RAM);
+}
+function hud(a, b, tm, m, s, mt, ov, hk, dt) {
+  lag1 = Math.max(a.hp, lag1 - 0.35); lag2 = Math.max(b.hp, lag2 - 0.35);
+  H.h1.style.width = a.hp + '%'; H.h2.style.width = b.hp + '%'; H.g1.style.width = lag1 + '%'; H.g2.style.width = lag2 + '%';
+  H.n1.textContent = CHARS[a.ch].name; H.n2.textContent = CHARS[b.ch].name;
+  ramCells(H.r1, a.ram, CHARS[a.ch].hack); ramCells(H.r2, b.ram, CHARS[b.ch].hack);
+  H.time.textContent = Math.ceil(tm);
+  const text = mt > 0 ? m : '';
+  if (text !== shownMsg) { shownMsg = text; H.msg.textContent = text; H.msg.classList.remove('pop'); void H.msg.offsetWidth; if (text) H.msg.classList.add('pop'); }
+  H.sub.textContent = ov ? s : '';
+  H.hint.textContent = ov ? 'HÄNDE HOCH · ENTER · START = NOCHMAL   ESC = MENÜ' : '';
+  if (callT > 0 && (callT -= dt) <= 0) H.call.textContent = '';
+  const me = mode === 'guest' ? 1 : 0, on = net.conn?.open;
+  H.hackMenu.hidden = hk !== me;                   // only the hacker sees the three choices
+  box.classList.toggle('hackview', hk >= 0);
+  const myBo = (me ? b : a).bo > 0;
+  box.classList.toggle('bo', myBo && Math.random() < 0.4);
+  if (mode === 'cpu') { H.t1.textContent = 'DU'; H.t2.textContent = 'CPU · ' + DIFF[diffKey].label; }
+  else if (mode === 'host') { H.t1.textContent = 'DU'; H.t2.textContent = on ? 'ONLINE' : 'GETRENNT'; }
+  else if (mode === 'guest') { H.t1.textContent = on ? 'ONLINE' : 'GETRENNT'; H.t2.textContent = 'DU'; }
+}
+
+// ---------- start ----------
+await W.preload(IDS);
+const slots = [await W.makeSlot(myChar, CHARS[myChar].idle), await W.makeSlot(cpuChar, CHARS[cpuChar].idle)];
+const flyW = [0, 0];
+let dressed = '';
+function dressSlots(a, b) {                          // put the right characters into the two sprites
+  const key = a + '|' + b;
+  if (key === dressed) return;
+  dressed = key;
+  Promise.all([W.setChar(slots[0], a, CHARS[a].idle), W.setChar(slots[1], b, CHARS[b].idle, a === b)])
+    .then(() => { flyW[0] = W.flyWidth(slots[0]); flyW[1] = W.flyWidth(slots[1]); });
+}
+reset();
+await loadStage(STAGES[0][0]);
+pickChar(1, myChar);
+initPose({ button: $('camBtn'), status: $('status'), meter: $('meter'), video: $('cam'), overlay: $('overlay'), out: poseIn, hooks: { isOver, restart } });
+document.body.classList.add('ready');
+window.zb = { get P() { return P; }, get C() { return C; }, get props() { return props; }, get shots() { return shots; }, get mode() { return mode; }, get over() { return over; }, get steps() { return steps; } }; // for testing in the console
+
+let acc = 0, last = performance.now(), clock = 0;
+function loop(now) {
+  const ms = Math.max(0, Math.min(100, now - last)); last = now; acc += ms; clock += ms / 1000;   // the first rAF stamp can lie before `last`
+  pollPad();
+  while (acc >= STEP) { step(); acc -= STEP; }
+  let a, b, sh, hk;
+  if (mode === 'guest' && gs) { a = gs.P; b = gs.C; sh = gs.sh || []; hk = gs.hk ?? -1; }
+  else { a = look(P); b = look(C); sh = shotLook(); hk = hackSlot(); }
+  W.showFighter(slots[0], a); W.showFighter(slots[1], b); W.showShots(sh);
+  W.frame(ms / 1000, mode === 'menu' ? Math.sin(clock * 0.07) * 14 : (a.x + b.x) / 2);
+  const dt = ms / 1000;
+  if (mode === 'guest') {
+    if (lost) hud(a, b, gs?.tm ?? 99, 'VERBINDUNG WEG', '', 1, true, -1, dt);
+    else if (gs) hud(a, b, gs.tm, gs.msg, gs.sub, gs.mt, gs.over, hk, dt);
+    else hud(a, b, 99, 'VERBINDE…', '', 1, false, -1, dt);
+  } else if (mode !== 'menu') hud(a, b, timer, msg, sub, msgT, over, hk, dt);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);

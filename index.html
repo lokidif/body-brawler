@@ -3,362 +3,183 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Body Brawler</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+<title>Zoombrawl</title>
+<meta name="description" content="Zoombrawl: ein Cyberpunk-Pixel-Kampfspiel im Browser, gesteuert mit dem eigenen Körper über die Webcam, mit Tastatur oder Controller. Gegen den Computer oder online gegen einen Freund.">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Sans:wght@400;600&family=Silkscreen&display=swap">
 <style>
-:root{--bg:#0b0a14;--panel:#16142a;--line:#2c2850;--fg:#f3efe2;--gold:#f5c518;--red:#e23b3b;--acc:#3fd0ff;--font:"Press Start 2P",monospace}
-*{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font-family:var(--font)}
-#wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:flex-start;padding:12px 16px}
-#stageBox{position:relative;width:min(960px,100%);aspect-ratio:16/9;border:4px solid var(--line);background:#000}
-#game{width:100%;height:100%;display:block;image-rendering:pixelated}
-#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(8,6,20,.82);padding:16px;text-align:center}
-#menu[hidden]{display:none}
-#menu h1{margin:0 0 6px;font-size:clamp(18px,4vw,40px);color:var(--gold);text-shadow:4px 4px 0 var(--red)}
-#menu .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-#menu p{font-size:10px;line-height:1.8;margin:0;max-width:560px}
-#side{display:flex;flex-direction:column;gap:10px;width:min(320px,100%)}
-#camBox{position:relative;width:100%;aspect-ratio:4/3;background:var(--panel);border:4px solid var(--line)}
+:root{color-scheme:dark;--bg:#07090d;--panel:#0e131a;--line:#1e2933;--ink:#e8edf1;--mute:#93a3ad;--red:#ff3d5a;--sod:#ffb13b;--teal:#36e2cf;
+  --disp:"Chakra Petch",system-ui,sans-serif;--text:"IBM Plex Sans",system-ui,sans-serif;--px:"Silkscreen",monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 var(--text)}
+#wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;align-items:flex-start;padding:16px}
+#stageBox{position:relative;width:min(1120px,100%,calc((100vh - 32px)*16/9));aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden;container-type:inline-size;isolation:isolate}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(0,0,0,.6))}
+/* ---------- HUD ---------- */
+#hud{position:absolute;inset:0;pointer-events:none;font-family:var(--px);color:#fff;text-shadow:-.2cqw 0 0 #000,.2cqw 0 0 #000,0 -.2cqw 0 #000,0 .3cqw 0 #000}
+#hud[hidden],#menu[hidden]{display:none}
+.side{position:absolute;top:3cqw;width:38cqw}
+.side.l{left:3cqw}.side.r{right:3cqw;text-align:right}
+.nm{font-size:1.9cqw;display:flex;gap:1cqw;align-items:baseline}
+.r .nm{justify-content:flex-end}
+.nm small{font-size:1.1cqw;color:var(--teal)}
+.hp{position:relative;height:2cqw;margin-top:.6cqw;background:#3a0f18;border:.35cqw solid #000}
+.hp i,.hp b{position:absolute;top:0;bottom:0;display:block}
+.hp b{background:#f4f1e8}
+.hp i{background:linear-gradient(#ffe27a,#ffb13b)}
+.l .hp i,.l .hp b{left:0}.r .hp i,.r .hp b{right:0}
+#time{position:absolute;top:2.6cqw;left:50%;transform:translateX(-50%);font-size:4.4cqw}
+#msg{position:absolute;left:0;right:0;top:34%;text-align:center;font-size:6cqw;color:var(--sod);text-shadow:0 .4cqw 0 #000,0 0 2.4cqw rgba(255,61,90,.7)}
+#msg.pop{animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(1.8);opacity:0}}
+#sub{position:absolute;left:0;right:0;top:48%;text-align:center;font-size:2.6cqw;color:#fff}
+#hint{position:absolute;left:0;right:0;bottom:4cqw;text-align:center;font-size:1.4cqw;color:#8ffcf0;white-space:pre}
+/* RAM: six cyberdeck cells under each health bar; they fill from hits and blocks */
+.ram{display:flex;align-items:center;gap:.5cqw;margin-top:.7cqw}
+.r .ram{justify-content:flex-end}
+.ram i{font-style:normal;font-size:1.25cqw;letter-spacing:.1cqw;color:var(--teal);text-shadow:.15cqw .15cqw 0 #000;min-width:4.6cqw}
+.r .ram i{order:9;text-align:right}
+.ram.ready i{color:#e8fffd;text-shadow:0 0 .8cqw var(--teal),.15cqw .15cqw 0 #000}
+.ram b{position:relative;width:3.6cqw;height:1.5cqw;background:#0f2b2b;border:.25cqw solid #000;overflow:hidden}
+.ram b.on{background:var(--teal);box-shadow:0 0 1cqw var(--teal)}
+.ram b.part::after{content:"";position:absolute;inset:0;right:auto;width:calc(var(--p,0)*100%);background:#1d7f78}
+.r .ram b.part::after{left:auto;right:0}
+.ram.full b{animation:ramfull .5s steps(2) infinite}
+@keyframes ramfull{50%{background:#e8fffd}}
+#call{position:absolute;top:21%;font-size:2.4cqw;color:#8ffcf0}
+#call[data-side="0"]{left:4cqw}#call[data-side="1"]{right:4cqw}
+#call.pop{animation:pop .3s cubic-bezier(.2,1.6,.4,1)}
+/* hack menu: the netrunner view, three choices */
+#hackMenu{position:absolute;inset:0;font-size:2.2cqw;color:#8ffcf0}
+#hackMenu[hidden]{display:none}
+#hackMenu span{position:absolute;padding:.6cqw 1.2cqw;background:rgba(3,20,24,.75);border:.25cqw solid var(--teal)}
+#hackMenu .hl{left:6cqw;top:45%}#hackMenu .hu{left:50%;top:22%;transform:translateX(-50%)}#hackMenu .hr{right:6cqw;top:45%}
+#hackMenu small{display:block;font-size:1.1cqw;color:#cfe;opacity:.8}
+#stageBox.hackview #gl{filter:grayscale(1) sepia(1) hue-rotate(130deg) saturate(2.2) brightness(.8)}
+#stageBox.bo #gl{filter:brightness(.12) contrast(2)}
+/* ---------- menu ---------- */
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.1cqw;padding:2cqw;text-align:center;
+  background:linear-gradient(180deg,rgba(7,9,13,.35),rgba(7,9,13,.78) 40%,rgba(7,9,13,.78) 70%,rgba(7,9,13,.45))}
+#menu h1{margin:0;font:700 clamp(26px,6.4cqw,84px)/1 var(--disp);letter-spacing:.02em;color:#fff;text-shadow:.35cqw .35cqw 0 var(--red),0 0 3cqw rgba(255,61,90,.55)}
+#menu .tag{margin:0 0 1cqw;color:var(--teal);font:500 clamp(13px,1.7cqw,20px) var(--disp);letter-spacing:.12em}
+#menu .lbl{margin:.3cqw 0 0;font-size:clamp(12px,1.35cqw,15px);color:var(--mute)}
+.picks{display:flex;gap:4cqw;justify-content:center;flex-wrap:wrap}
+.pick{display:flex;flex-direction:column;align-items:center;gap:.5cqw}
+.pick .row{gap:.8cqw}
+button.ch{min-height:0;padding:.3cqw;background:rgba(7,9,13,.6);border:.2cqw solid #3a4a57;display:flex;flex-direction:column;align-items:center;gap:.2cqw;font:700 clamp(10px,1.1cqw,14px) var(--disp)}
+button.ch img{width:clamp(40px,6.4cqw,84px);aspect-ratio:1;object-fit:cover;display:block;border-radius:2px;image-rendering:pixelated}
+button.ch[aria-pressed="true"]{border-color:var(--teal);box-shadow:0 0 1.2cqw rgba(54,226,207,.6);background:rgba(10,40,44,.8)}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+button{font:700 clamp(13px,1.45cqw,16px) var(--disp);letter-spacing:.06em;min-height:44px;padding:10px 18px;border-radius:4px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer}
+button.ghost{background:rgba(7,9,13,.6);color:var(--ink);border-color:#3a4a57}
+button:hover{filter:brightness(1.12)}
+button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default;filter:none}
+body:not(.ready) #menu button{pointer-events:none;opacity:.5}
+input{font:700 18px var(--px);min-height:44px;padding:8px 10px;width:8em;text-transform:uppercase;background:#000;color:var(--sod);border:1px solid #3a4a57;border-radius:4px;text-align:center}
+input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+#netInfo{margin:0;font-size:clamp(12px,1.4cqw,15px);max-width:60ch;color:var(--ink)}
+#netInfo:empty,#link:empty{display:none}
+#link{margin:0;font:12px var(--px);color:var(--teal);word-break:break-all;user-select:all}
+#loading{margin:0;font:12px var(--px);color:var(--mute)}
+.ready #loading{display:none}
+/* ---------- side panel ---------- */
+#side{display:flex;flex-direction:column;gap:12px;width:min(300px,100%)}
+#side button{width:100%}
+#status{margin:0;font-size:13px;color:var(--sod);line-height:1.45}
+#camBox{position:relative;width:100%;aspect-ratio:4/3;background:var(--panel);border:1px solid var(--line);border-radius:4px;overflow:hidden}
 #cam,#overlay{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1);object-fit:cover}
-.meter{font-size:10px;line-height:1.9;background:var(--panel);padding:10px;border:4px solid var(--line)}
-.meter b{color:var(--acc)}
-button{font-family:var(--font);font-size:11px;padding:12px 14px;background:var(--red);color:#fff;border:0;cursor:pointer;box-shadow:0 4px 0 #8a1f1f}
-button.alt{background:#3a3270;box-shadow:0 4px 0 #1d1840}
-button.sel{background:var(--gold);color:#111;box-shadow:0 4px 0 #8a6d00}
-button:active{transform:translateY(3px);box-shadow:0 1px 0 #000}
-button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-input{font-family:var(--font);font-size:14px;padding:10px;width:9em;text-transform:uppercase;background:#000;color:var(--gold);border:3px solid var(--line);text-align:center}
-.help{font-size:9px;line-height:1.9;opacity:.85}
-#status{font-size:9px;line-height:1.7;color:var(--gold)}
-#link{font-size:9px;word-break:break-all;color:var(--acc);user-select:all}
+.meter{font:11px/1.9 var(--px);background:var(--panel);padding:8px 10px;border:1px solid var(--line);border-radius:4px}
+.meter b{color:var(--teal);font-weight:400}
+.help{font-size:13px;line-height:1.5;color:var(--mute)}
+.help h2{font:700 14px var(--disp);letter-spacing:.08em;color:var(--ink);margin:10px 0 4px}
+.help dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0}
+.help dt{font-weight:600;color:var(--ink)}
+.help dd{margin:0}
+kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radius:3px;background:var(--panel);color:var(--ink)}
+@media (min-width:1000px){#wrap{flex-wrap:nowrap}#side{flex:none;width:300px}#stageBox{width:min(1280px,calc(100vw - 348px),calc((100vh - 32px)*16/9))}}
+@media (prefers-reduced-motion:reduce){#msg.pop{animation:none}}
 </style>
 </head>
 <body>
-<div id="wrap">
+<main id="wrap">
   <div id="stageBox">
-    <canvas id="game" width="960" height="540"></canvas>
+    <canvas id="gl" aria-label="Kampfbühne"></canvas>
+    <div class="vig"></div>
+    <div id="hud" hidden>
+      <div class="side l"><div class="nm"><span id="n1">NOVA</span> <small id="t1"></small></div><div class="hp"><b id="g1"></b><i id="h1"></i></div><div class="ram" id="r1" aria-label="RAM"></div></div>
+      <div id="time">99</div>
+      <div class="side r"><div class="nm"><small id="t2"></small> <span id="n2">HOLLIS</span></div><div class="hp"><b id="g2"></b><i id="h2"></i></div><div class="ram" id="r2" aria-label="RAM"></div></div>
+      <div id="msg" role="status"></div><div id="sub"></div><div id="hint"></div><div id="call"></div>
+      <div id="hackMenu" hidden><span class="hl">◀ KURZSCHLUSS<small>Gegner 1 s eingefroren</small></span><span class="hu">▲ GLITCH<small>links/rechts vertauscht</small></span><span class="hr">BLACKOUT ▶<small>Bild flackert, CPU wird langsam</small></span></div>
+    </div>
     <div id="menu">
-      <h1>BODY BRAWLER</h1>
-      <p>Gegen den Computer</p>
-      <div class="row">
-        <button class="diff" data-d="easy">LEICHT</button>
-        <button class="diff" data-d="normal">MITTEL</button>
-        <button class="diff" data-d="hard">SCHWER</button>
+      <h1>ZOOMBRAWL</h1>
+      <p id="loading">Lade Stage…</p>
+      <div class="picks">
+        <div class="pick"><p class="lbl">Dein Kämpfer</p><div class="row" role="group" aria-label="Dein Kämpfer">
+          <button type="button" class="ch" data-p1="nova" aria-pressed="false"><img src="assets/zb/pt_nova.jpg" alt="">NOVA</button>
+          <button type="button" class="ch" data-p1="hollis" aria-pressed="false"><img src="assets/zb/pt_hollis.jpg" alt="">HOLLIS</button>
+          <button type="button" class="ch" data-p1="rix" aria-pressed="false"><img src="assets/zb/pt_rix.jpg" alt="">RIX</button>
+          <button type="button" class="ch" data-p1="luxe" aria-pressed="false"><img src="assets/zb/pt_luxe.jpg" alt="">LUXE</button>
+        </div></div>
+        <div class="pick"><p class="lbl">Gegner (CPU)</p><div class="row" role="group" aria-label="Gegner gegen den Computer">
+          <button type="button" class="ch" data-p2="nova" aria-pressed="false"><img src="assets/zb/pt_nova.jpg" alt="">NOVA</button>
+          <button type="button" class="ch" data-p2="hollis" aria-pressed="false"><img src="assets/zb/pt_hollis.jpg" alt="">HOLLIS</button>
+          <button type="button" class="ch" data-p2="rix" aria-pressed="false"><img src="assets/zb/pt_rix.jpg" alt="">RIX</button>
+          <button type="button" class="ch" data-p2="luxe" aria-pressed="false"><img src="assets/zb/pt_luxe.jpg" alt="">LUXE</button>
+        </div></div>
       </div>
-      <p>Online gegen einen Freund</p>
+      <p class="lbl">Gegen den Computer</p>
       <div class="row">
-        <button class="alt" id="host">RAUM ERSTELLEN</button>
-        <input id="code" maxlength="5" placeholder="CODE" aria-label="Raumcode">
-        <button class="alt" id="join">BEITRETEN</button>
+        <button type="button" data-d="easy">LEICHT</button>
+        <button type="button" data-d="normal">MITTEL</button>
+        <button type="button" data-d="hard">SCHWER</button>
       </div>
-      <div class="row"><button class="alt" id="stageBtn">STAGE: DACH</button></div>
-      <p id="netInfo"></p>
+      <p class="lbl">Online gegen einen Freund</p>
+      <div class="row">
+        <button type="button" class="ghost" id="host">RAUM ERSTELLEN</button>
+        <input id="code" maxlength="5" placeholder="CODE" aria-label="Raumcode" autocomplete="off" spellcheck="false">
+        <button type="button" class="ghost" id="join">BEITRETEN</button>
+      </div>
+      <div class="row"><button type="button" class="ghost" id="stageBtn">STAGE: NEON-PLAZA</button></div>
+      <p id="netInfo" aria-live="polite"></p>
       <p id="link"></p>
     </div>
   </div>
-  <div id="side">
-    <button id="start">KAMERA STARTEN</button>
-    <div id="status">Tastatur geht auch: A/D laufen, J Schlag, K Tritt, L Block, W Sprung, ESC Menü</div>
+  <aside id="side">
+    <button type="button" id="camBtn">KAMERA STARTEN</button>
+    <p id="status">Ohne Kamera geht es mit Tastatur oder Controller.</p>
     <div id="camBox"><video id="cam" playsinline muted></video><canvas id="overlay"></canvas></div>
-    <div class="meter" id="meter">PUNCH: <b>0%</b><br>KICK: <b>0%</b><br>BLOCK: <b>0%</b><br>IDLE</div>
+    <div class="meter" id="meter">SCHLAG <b>0%</b> · TRITT <b>0%</b> · BLOCK <b>0%</b><br>BEREIT</div>
     <div class="help">
-      SCHLAG: Arm schnell nach vorne strecken<br>
-      TRITT: Knie/Fuß hoch auf Hüfthöhe<br>
-      BLOCK: beide Hände vors Gesicht<br>
-      SPRUNG: hochspringen<br>
-      LAUFEN: Körper nach links/rechts lehnen<br>
-      NEUSTART: beide Hände über den Kopf<br>
-      Ganzer Körper im Bild (2–3 m Abstand).
+      <h2>KÖRPER</h2>
+      <dl>
+        <dt>Schlag</dt><dd>Arm schnell nach vorn strecken</dd>
+        <dt>Tritt</dt><dd>Knie hoch auf Hüfthöhe, schleudert weg</dd>
+        <dt>Block</dt><dd>beide Hände vors Gesicht</dd>
+        <dt>Ducken</dt><dd>in die Knie gehen, Schläge gehen drüber; geduckt schlagen trifft tief, geduckt treten fegt die Beine weg</dd>
+        <dt>Sprung</dt><dd>hochspringen</dd>
+        <dt>Laufen</dt><dd>zur Seite lehnen</dd>
+        <dt>Special</dt><dd>beide Hände nach vorn stoßen: Fernangriff</dd>
+        <dt>Werfen</dt><dd>dasselbe in der Nähe des Gegners: packen und werfen, zur Seite lehnen gibt die Richtung</dd>
+        <dt>Hack</dt><dd>Finger an die Schläfe halten, dann mit der anderen Hand nach links, oben oder rechts zeigen</dd>
+        <dt>Ultimate</dt><dd>Arme über dem Kopf kreuzen, wenn die RAM-Leiste voll ist</dd>
+        <dt>Neustart</dt><dd>beide Hände über den Kopf</dd>
+      </dl>
+      <p style="margin:6px 0 0">Ganzer Körper im Bild, 2–3 m Abstand.</p>
+      <h2>TASTATUR</h2>
+      <p style="margin:0"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> laufen · <kbd>J</kbd> Schlag · <kbd>K</kbd> Tritt · <kbd>L</kbd> Block · <kbd>S</kbd>/<kbd>↓</kbd> Ducken (dabei <kbd>J</kbd>/<kbd>K</kbd>: Tiefschlag/Feger) · <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Leertaste</kbd> Sprung · <kbd>U</kbd> Special · <kbd>I</kbd> Werfen · <kbd>H</kbd> Hack, dann <kbd>A</kbd>/<kbd>W</kbd>/<kbd>D</kbd> wählen · <kbd>O</kbd> Ultimate · <kbd>Enter</kbd> Neustart · <kbd>Esc</kbd> Menü</p>
+      <h2>CONTROLLER</h2>
+      <p style="margin:0">Stick oder Steuerkreuz laufen, oben springen, unten ducken (dabei X/A: Tiefschlag/Feger) · X Schlag · A Tritt · B Special · Y/LB Werfen · RB Block · LT Hack, Stick wählt · RT Ultimate · Start Neustart</p>
+      <h2>RAM</h2>
+      <p style="margin:0">Die sechs Zellen unter dem Lebensbalken laden sich durch Treffer, Blocks und kaputte Objekte. Ein Hack kostet 3 Zellen (Nova 2), die Ultimate alle 6. Hacks halten bei Hollis halb so lange, bei Luxe länger.</p>
+      <p style="margin:8px 0 0">Tipp: Wirf oder tritt den Gegner in Kisten, Stromkästen und Getränkeautomaten.</p>
     </div>
-  </div>
-</div>
-
+  </aside>
+</main>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module">
-// ================= ASSETS =================
-const SPR={
-  kaito:{src:'assets/kaito.png',f:{"idle":{"x":0,"y":0,"w":54,"h":106},"punch":{"x":56,"y":0,"w":75,"h":106},"kick":{"x":133,"y":8,"w":82,"h":98},"block":{"x":217,"y":0,"w":52,"h":106},"ko":{"x":271,"y":80,"w":83,"h":26}}},
-  bruto:{src:'assets/bruto.png',f:{"idle":{"x":0,"y":0,"w":62,"h":110},"punch":{"x":64,"y":0,"w":78,"h":110},"kick":{"x":144,"y":0,"w":80,"h":110},"block":{"x":226,"y":0,"w":45,"h":110},"ko":{"x":273,"y":74,"w":81,"h":36}}}
-};
-const STAGES=[{name:'DACH',src:'assets/stage_a.png'},{name:'DOJO',src:'assets/stage_b.png'}];
-const load=s=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=s;});
-for(const k in SPR)SPR[k].img=await load(SPR[k].src);
-for(const s of STAGES)s.img=await load(s.src);
-let stageIdx=0;
-
-// ================= GAME =================
-const cv=document.getElementById('game'),g=cv.getContext('2d');g.imageSmoothingEnabled=false;
-const W=960,H=540,FLOOR=490,SCALE=2.5;
-const input={left:false,right:false,punch:false,kick:false,block:false,jump:false};
-const remote={left:false,right:false,punch:false,kick:false,block:false,jump:false};
-const MOVES={punch:{dur:18,act:[5,10],range:150,dmg:7},kick:{dur:26,act:[8,15],range:185,dmg:11}};
-const DIFF={
-  easy:  {think:[28,50],block:.15,attack:.35,speed:2.5,dmg:.7},
-  normal:{think:[14,32],block:.45,attack:.55,speed:3.5,dmg:1},
-  hard:  {think:[6,16], block:.75,attack:.75,speed:4.5,dmg:1.25}
-};
-let mode='menu',diff=DIFF.normal; // mode: menu | cpu | host | guest
-let P,C,timer,msg,msgT,shake,particles,over;
-const fighter=(x,dir,sprite,name)=>({x,y:FLOOR,vy:0,dir,sprite,name,hp:100,state:'idle',t:0,cool:0,hitDone:false,flash:0});
-function reset(){
-  P=fighter(280,1,'kaito','KAITO'); C=fighter(680,-1,'bruto',mode==='cpu'?'BRUTO (CPU)':'BRUTO');
-  timer=99;msg='FIGHT!';msgT=70;shake=0;particles=[];over=false;
-}
-reset();
-
-function act(f,m){ if(f.cool>0||f.state==='hit'||f.state==='ko')return; f.state=m;f.t=0;f.hitDone=false;f.cool=MOVES[m].dur+4; }
-function update(f,o,ctl,dmgMul=1){
-  if(f.cool>0)f.cool--; if(f.flash>0)f.flash--; f.t++;
-  if(f.state==='ko'){f.vy+=0.8;f.y=Math.min(FLOOR,f.y+f.vy);return;}
-  if(f.state==='hit'&&f.t>14)f.state='idle';
-  if(MOVES[f.state]){
-    const m=MOVES[f.state];
-    if(f.t>=m.act[0]&&f.t<=m.act[1]&&!f.hitDone&&o.state!=='ko'&&Math.abs(o.x-f.x)<m.range&&Math.abs(o.y-f.y)<120){
-      f.hitDone=true;
-      const blocked=o.state==='block';
-      const dmg=Math.round((blocked?m.dmg*.2:m.dmg)*dmgMul);
-      o.hp=Math.max(0,o.hp-dmg); o.flash=8; o.x+=f.dir*(blocked?10:26);
-      spark(o.x-f.dir*30,o.y-(f.state==='kick'?150:190),blocked?'#3fd0ff':'#ffd24a');
-      shake=blocked?3:9;
-      if(!blocked){o.state='hit';o.t=0;}
-      if(o.hp<=0){o.state='ko';o.t=0;o.vy=-8;finish(f===P?P.name+' WINS':C.name+' WINS');}
-    }
-    if(f.t>m.dur)f.state='idle';
-  }
-  const free=f.state==='idle'||f.state==='walk'||f.state==='block';
-  if(free){
-    f.state=ctl.block&&f.y>=FLOOR?'block':'idle';
-    let vx=0; const sp=ctl.speed||4.5;
-    if(f.state!=='block'){if(ctl.left)vx-=sp;if(ctl.right)vx+=sp;}
-    if(vx){f.x+=vx;f.state='walk';}
-    if(ctl.jump&&f.y>=FLOOR)f.vy=-16;
-    if(ctl.punch)act(f,'punch'); else if(ctl.kick)act(f,'kick');
-  }
-  f.vy+=0.8; f.y+=f.vy; if(f.y>FLOOR){f.y=FLOOR;f.vy=0;}
-  f.x=Math.max(70,Math.min(W-70,f.x));
-  const gap=110; if(Math.abs(f.x-o.x)<gap&&o.state!=='ko'){f.x+=(gap-Math.abs(f.x-o.x))/2*Math.sign(f.x-o.x||1);}
-  if(f.state!=='ko')f.dir=o.x>f.x?1:-1;
-}
-function finish(text){ if(over)return; over=true; msg=text; msgT=1e9; }
-
-// ---- CPU ----
-let ai={},aiT=0;
-function cpu(){
-  ai.punch=ai.kick=ai.jump=false;
-  if(--aiT>0)return; const d=diff; aiT=d.think[0]+Math.random()*(d.think[1]-d.think[0])|0;
-  const dist=Math.abs(P.x-C.x),toward=P.x<C.x?'left':'right',away=toward==='left'?'right':'left';
-  ai={left:false,right:false,punch:false,kick:false,block:false,jump:false,speed:d.speed};
-  if(MOVES[P.state]&&dist<200&&Math.random()<d.block){ai.block=true;aiT=18;return;}
-  if(dist>160){ai[toward]=true; if(Math.random()<.08)ai.jump=true; return;}
-  const r=Math.random();
-  if(r<d.attack){ dist>140?ai.kick=true:(Math.random()<.6?ai.punch=true:ai.kick=true); }
-  else if(r<d.attack+.15)ai[away]=true; else ai.block=true;
-}
-
-// ---- FX ----
-function spark(x,y,c){for(let i=0;i<16;i++)particles.push({x,y,vx:(Math.random()-.5)*12,vy:(Math.random()-.7)*9,l:22,c});}
-
-// ================= DRAW =================
-function drawStage(){
-  const s=STAGES[stageIdx];
-  if(s.img)g.drawImage(s.img,0,0,W,H); else{g.fillStyle='#2a2350';g.fillRect(0,0,W,H);}
-}
-function frameFor(f){
-  if(f.state==='ko')return 'ko';
-  if(f.state==='punch'&&f.t>2&&f.t<14)return 'punch';
-  if(f.state==='kick'&&f.t>4&&f.t<20)return 'kick';
-  if(f.state==='block'||f.state==='hit')return 'block';
-  return 'idle';
-}
-function drawFighter(f){
-  const S=SPR[f.sprite],fr=S.f[frameFor(f)],idle=S.f.idle;
-  const w=fr.w*SCALE,h=fr.h*SCALE;
-  g.save(); g.translate(Math.round(f.x),Math.round(f.y));
-  // shadow
-  g.globalAlpha=.35; g.fillStyle='#000'; g.beginPath(); g.ellipse(0,FLOOR-f.y,70,12,0,0,7); g.fill(); g.globalAlpha=1;
-  g.scale(f.dir,1);
-  let bob=0,tilt=0;
-  if(f.state==='idle')bob=Math.round(Math.sin(f.t/9)*2)*SCALE/2;
-  if(f.state==='walk')bob=Math.abs(Math.sin(f.t/5))*-6;
-  if(f.state==='hit'){tilt=-.18;}
-  if(f.vy<0||f.y<FLOOR)tilt=-.05;
-  g.rotate(tilt);
-  const ax=-idle.w*SCALE/2; // anchor on the back half so attacks extend forward
-  if(f.flash%2)g.filter='brightness(2.2)';
-  if(S.img)g.drawImage(S.img,fr.x,fr.y,fr.w,fr.h,frameFor(f)==='ko'?-w/2:ax,-h+bob,w,h);
-  g.restore();
-}
-function bar(x,hp,flip,name){
-  const w=380; g.fillStyle='#000';g.fillRect(x,22,w,24); g.fillStyle='#7a1010';g.fillRect(x+3,25,w-6,18);
-  const fw=(w-6)*hp/100; g.fillStyle=hp>30?'#f5c518':'#ff7a2a'; g.fillRect(flip?x+3+(w-6-fw):x+3,25,fw,18);
-  txt(name,flip?x+w:x,70,14,flip?'right':'left');
-}
-function txt(s,x,y,size,align='center',col='#fff'){
-  g.font=`${size}px "Press Start 2P", monospace`; g.textAlign=align;
-  g.fillStyle='#000'; g.fillText(s,x+3,y+3); g.fillStyle=col; g.fillText(s,x,y);
-}
-function drawHUD(){
-  bar(20,P.hp,false,P.name); bar(W-400,C.hp,true,C.name);
-  txt(String(Math.ceil(timer)),W/2,54,28);
-  if(msgT>0){ txt(msg,W/2,220,40,'center','#f5c518');
-    if(over)txt(mode==='guest'?'WARTE AUF HOST…':'HÄNDE HOCH / ENTER = NOCHMAL · ESC = MENÜ',W/2,262,12); }
-  if(mode==='host'||mode==='guest')txt(net.conn?'ONLINE':'VERBINDE…',W/2,90,10,'center',net.conn?'#5dff7a':'#ff7a2a');
-}
-
-// ================= LOOP =================
-const oneShot=o=>{o.punch=o.kick=o.jump=false;};
-function step(){
-  if(msgT>0&&!over)msgT--;
-  if(mode==='cpu'||mode==='host'){
-    if(!over&&msgT<40){
-      if(mode==='cpu'){cpu(); update(P,C,input); update(C,P,ai,diff.dmg);}
-      else{update(P,C,input); update(C,P,remote);}
-      timer-=1/60; if(timer<=0){timer=0;finish(P.hp===C.hp?'DRAW':(P.hp>C.hp?P.name:C.name)+' WINS');}
-    } else if(over){update(P,C,{});update(C,P,{});}
-    oneShot(input); oneShot(remote);
-    if(mode==='host')net.send({t:'s',s:snap()});
-  }
-  if(mode==='guest'){ net.send({t:'i',i:{...input}}); oneShot(input); }
-  for(const p of particles){p.x+=p.vx;p.y+=p.vy;p.vy+=.45;p.l--;} particles=particles.filter(p=>p.l>0);
-}
-function render(){
-  g.save(); if(shake>0){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.85;if(shake<.5)shake=0;}
-  drawStage(); [C,P].forEach(drawFighter);
-  for(const p of particles){g.fillStyle=p.c;g.fillRect(p.x|0,p.y|0,6,6);}
-  g.restore(); if(mode!=='menu')drawHUD();
-}
-let acc=0,last=performance.now();
-function loop(now){
-  acc+=Math.min(100,now-last); last=now;
-  while(acc>=1000/60){ if(mode!=='menu')step(); acc-=1000/60; }
-  render(); requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
-
-// ================= ONLINE (PeerJS, host-authoritative) =================
-const net={peer:null,conn:null,send(m){if(this.conn&&this.conn.open)this.conn.send(m);}};
-const pick=o=>({x:o.x,y:o.y,dir:o.dir,hp:o.hp,state:o.state,t:o.t,flash:o.flash});
-const snap=()=>({P:pick(P),C:pick(C),timer,msg,msgT,over,shake,stage:stageIdx,sp:particles.length?particles.slice(-16):[]});
-function applySnap(s){
-  Object.assign(P,s.P);Object.assign(C,s.C);timer=s.timer;msg=s.msg;msgT=s.msgT;over=s.over;stageIdx=s.stage;
-  if(s.shake>shake)shake=s.shake; particles=s.sp;
-}
-const netInfo=document.getElementById('netInfo'),linkEl=document.getElementById('link');
-const PREFIX='bodybrawler-v2-';
-function newCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return Array.from({length:5},()=>a[Math.random()*a.length|0]).join('');}
-function closeNet(){try{net.conn&&net.conn.close();net.peer&&net.peer.destroy();}catch(e){} net.conn=null;net.peer=null;}
-function hostRoom(){
-  if(!window.Peer){netInfo.textContent='Online-Modul konnte nicht laden. Prüf deine Internetverbindung.';return;}
-  closeNet(); const code=newCode();
-  netInfo.textContent='Erstelle Raum…'; linkEl.textContent='';
-  net.peer=new Peer(PREFIX+code);
-  net.peer.on('open',()=>{
-    const url=location.origin+location.pathname+'?room='+code;
-    netInfo.textContent='Raumcode: '+code+' · Schick deinem Freund den Link oder Code und warte hier.';
-    linkEl.textContent=url;
-  });
-  net.peer.on('connection',c=>{
-    if(net.conn){c.close();return;}
-    net.conn=c;
-    c.on('open',()=>{mode='host';reset();C.name='SPIELER 2';P.name='SPIELER 1';hideMenu();});
-    c.on('data',m=>{ if(m.t==='i'){ const i=m.i; remote.left=i.left;remote.right=i.right;remote.block=i.block;
-        if(i.punch)remote.punch=true; if(i.kick)remote.kick=true; if(i.jump)remote.jump=true; }
-      if(m.t==='r'&&over){reset();C.name='SPIELER 2';P.name='SPIELER 1';} });
-    c.on('close',()=>{net.conn=null;finish('VERBINDUNG WEG');});
-  });
-  net.peer.on('error',e=>{netInfo.textContent='Fehler: '+e.type+'. Versuch es nochmal.';});
-}
-function joinRoom(code){
-  if(!window.Peer){netInfo.textContent='Online-Modul konnte nicht laden. Prüf deine Internetverbindung.';return;}
-  code=(code||'').toUpperCase().trim(); if(code.length!==5){netInfo.textContent='Der Raumcode hat 5 Zeichen.';return;}
-  closeNet(); netInfo.textContent='Verbinde mit Raum '+code+'…';
-  net.peer=new Peer();
-  net.peer.on('open',()=>{
-    const c=net.peer.connect(PREFIX+code,{reliable:false,serialization:'json'});
-    c.on('open',()=>{net.conn=c;mode='guest';reset();P.name='SPIELER 1';C.name='SPIELER 2 (DU)';hideMenu();});
-    c.on('data',m=>{if(m.t==='s')applySnap(m.s);});
-    c.on('close',()=>{net.conn=null;msg='VERBINDUNG WEG';msgT=1e9;over=true;});
-  });
-  net.peer.on('error',e=>{netInfo.textContent=e.type==='peer-unavailable'?'Raum '+code+' nicht gefunden. Code prüfen.':'Fehler: '+e.type;});
-}
-
-// ================= MENU =================
-const menu=document.getElementById('menu');
-function hideMenu(){menu.hidden=true;}
-function showMenu(){closeNet();mode='menu';reset();menu.hidden=false;netInfo.textContent='';linkEl.textContent='';}
-document.querySelectorAll('.diff').forEach(b=>b.onclick=()=>{diff=DIFF[b.dataset.d];mode='cpu';reset();C.name='BRUTO ('+b.textContent+')';hideMenu();});
-document.getElementById('host').onclick=hostRoom;
-document.getElementById('join').onclick=()=>joinRoom(document.getElementById('code').value);
-const stageBtn=document.getElementById('stageBtn');
-stageBtn.onclick=()=>{stageIdx=(stageIdx+1)%STAGES.length;stageBtn.textContent='STAGE: '+STAGES[stageIdx].name;};
-const qRoom=new URLSearchParams(location.search).get('room');
-if(qRoom){document.getElementById('code').value=qRoom;netInfo.textContent='Einladung zu Raum '+qRoom.toUpperCase()+'. Kamera starten, dann BEITRETEN drücken.';}
-function restart(){
-  if(mode==='guest'){net.send({t:'r'});return;}
-  if(mode==='cpu'||mode==='host'){const n=[P.name,C.name];reset();P.name=n[0];C.name=n[1];}
-}
-
-// keyboard
-const keymap={a:'left',d:'right',l:'block',arrowleft:'left',arrowright:'right'};
-addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT')return; const k=e.key.toLowerCase();
-  if(keymap[k])input[keymap[k]]=true; if(k==='j')input.punch=true; if(k==='k')input.kick=true; if(k==='w'||k===' '||k==='arrowup')input.jump=true;
-  if(k==='enter'&&over)restart(); if(k==='escape')showMenu(); });
-addEventListener('keyup',e=>{const k=e.key.toLowerCase(); if(keymap[k])input[keymap[k]]=false;});
-
-// ================= POSE =================
-const status=document.getElementById('status'),meter=document.getElementById('meter');
-const video=document.getElementById('cam'),ov=document.getElementById('overlay'),og=ov.getContext('2d');
-let landmarker,prev=null,baseHipY=null,camOn=false;
-document.getElementById('start').onclick=async()=>{
-  if(camOn)return; status.textContent='Lade Pose-Modell…';
-  try{
-    const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
-    const fs=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-    landmarker=await vision.PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'GPU'},runningMode:'VIDEO',numPoses:1});
-    const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'}});
-    video.srcObject=stream; await video.play(); ov.width=video.videoWidth; ov.height=video.videoHeight;
-    camOn=true; status.textContent='Kamera läuft. Ganzer Körper ins Bild.';
-    poseLoop();
-  }catch(e){status.textContent='Kamera/Modell-Fehler: '+e.message;}
-};
-const BONES=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
-let lastTs=-1,punchScore=0,kickScore=0,blockScore=0,handsUpT=0;
-function poseLoop(){
-  const ts=performance.now();
-  if(video.readyState>=2&&ts!==lastTs){
-    lastTs=ts; const r=landmarker.detectForVideo(video,ts);
-    og.clearRect(0,0,ov.width,ov.height);
-    const lm=r.landmarks&&r.landmarks[0];
-    if(lm){drawPose(lm);classify(lm);}
-  }
-  requestAnimationFrame(poseLoop);
-}
-function drawPose(lm){
-  og.strokeStyle='#3fd0ff'; og.lineWidth=4;
-  BONES.forEach(([a,b])=>{og.beginPath();og.moveTo(lm[a].x*ov.width,lm[a].y*ov.height);og.lineTo(lm[b].x*ov.width,lm[b].y*ov.height);og.stroke();});
-  og.fillStyle='#5dff7a'; lm.forEach((p,i)=>{if(i<11||i>28)return; og.fillRect(p.x*ov.width-4,p.y*ov.height-4,8,8);});
-}
-const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-function classify(lm){
-  const sw=dist(lm[11],lm[12])||.1, midX=(lm[11].x+lm[12].x)/2, hipY=(lm[23].y+lm[24].y)/2;
-  let ext=0,spd=0;
-  [[11,15],[12,16]].forEach(([s,w])=>{ext=Math.max(ext,dist(lm[s],lm[w])/sw); if(prev)spd=Math.max(spd,dist(lm[w],prev[w])/sw);});
-  punchScore=punchScore*.5+Math.min(1,Math.max(0,(ext-1.2)/.5))*Math.min(1,spd/.25)*.5;
-  const raise=Math.max(...[[25,27],[26,28]].map(([k,a])=>(hipY+sw*1.6-Math.min(lm[k].y,lm[a].y))/sw));
-  kickScore=kickScore*.5+Math.min(1,Math.max(0,(raise-.9)/.5))*.5;
-  const nb=Math.max(dist(lm[15],lm[0]),dist(lm[16],lm[0]))/sw;
-  blockScore=blockScore*.6+Math.min(1,Math.max(0,(1.1-nb)/.6))*.4;
-  if(baseHipY===null)baseHipY=hipY; baseHipY=baseHipY*.97+hipY*.03;
-  const jump=(baseHipY-hipY)/sw>.35;
-  const lean=.5-midX; input.left=lean<-.08; input.right=lean>.08;
-  input.block=blockScore>.5;
-  if(!input.block){if(kickScore>.6)input.kick=true; else if(punchScore>.45)input.punch=true;}
-  if(jump)input.jump=true;
-  if(over&&lm[15].y<lm[0].y&&lm[16].y<lm[0].y){if(++handsUpT>20){restart();handsUpT=0;}}else handsUpT=0;
-  prev=lm.map(q=>({x:q.x,y:q.y}));
-  const st=input.block?'BLOCK':input.kick?'KICK':input.punch?'PUNCH':input.left||input.right?'MOVE':'IDLE';
-  meter.innerHTML=`PUNCH: <b>${punchScore*100|0}%</b><br>KICK: <b>${kickScore*100|0}%</b><br>BLOCK: <b>${blockScore*100|0}%</b><br>${st}`;
-}
-</script>
+<script type="module" src="js/game.js?v=14"></script>
 </body>
 </html>
