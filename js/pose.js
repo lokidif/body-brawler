@@ -6,36 +6,85 @@ const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const clamp01 = v => Math.min(1, Math.max(0, v));
 
-// out: the input object to write into; hooks.isOver() and hooks.restart() handle "hands up = play again"
+// iPhone and iPad: every browser there is Safari's engine, where MediaPipe's GPU path is unreliable
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+function camError(e) {
+  const n = e && e.name;
+  if (n === 'NotAllowedError' || n === 'SecurityError')
+    return IOS ? 'Kamera nicht erlaubt. Erlaub sie in den iPhone-Einstellungen (Einstellungen › Safari bzw. Firefox › Kamera) und lade die Seite neu.'
+      : 'Kamera nicht erlaubt. Erlaub sie im Browser (Schloss-Symbol neben der Adresse) und lade die Seite neu.';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Keine Kamera gefunden.';
+  if (n === 'NotReadableError' || n === 'AbortError') return 'Die Kamera ist gerade belegt (andere App oder anderer Tab?).';
+  return 'Kamera ging nicht: ' + (e && (e.message || e.name) || 'unbekannter Fehler');
+}
+
+// button and status may be one element or several (the menu has a copy of both); out: the input object to write into;
+// hooks.isOver() and hooks.restart() handle "hands up = play again"
 export function initPose({ button, status, meter, video, overlay, out, hooks }) {
-  const og = overlay.getContext('2d');
-  let landmarker = null, on = false, lastTs = -1, prev = null;
+  const og = overlay.getContext('2d'), btns = [].concat(button), stats = [].concat(status);
+  const say = t => stats.forEach(s => (s.textContent = t));
+  let landmarker = null, on = false, busy = false, lastTs = -1, lastVt = -1, cpu = false, fails = 0, prev = null;
   let punchS = 0, kickS = 0, sweepS = 0, blockS = 0, specialS = 0, templeT = 0, crossT = 0, baseHipY = null, baseLeg = 0, handsUpT = 0;
   const armed = { punch: true, kick: true, sweep: true, jump: true, special: true };
 
-  button.onclick = async () => {
-    if (on) return;
-    status.textContent = 'Lade Pose-Modell…';
+  async function makeLandmarker() {
+    const vision = await import(`${VISION}/vision_bundle.mjs`);
+    const fs = await vision.FilesetResolver.forVisionTasks(`${VISION}/wasm`);
+    const opts = delegate => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 1 });
+    if (!IOS) {
+      try { return await vision.PoseLandmarker.createFromOptions(fs, opts('GPU')); }
+      catch (e) { console.warn('GPU pose model failed, using the CPU', e); }
+    }
+    cpu = true;
+    return vision.PoseLandmarker.createFromOptions(fs, opts('CPU'));
+  }
+
+  // the camera first: the permission prompt comes at once and a refusal is clear before 10 MB of model load
+  async function start() {
+    if (on || busy) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      say(!window.isSecureContext ? 'Die Kamera geht nur über https.'
+        : IOS ? 'Dieser Browser gibt die Kamera nicht frei. Auf dem iPhone klappt es in Safari.' : 'Dieser Browser gibt die Kamera nicht frei.');
+      return;
+    }
+    busy = true; say('Frage nach der Kamera…');
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }); }
+    catch (e) { say(camError(e)); busy = false; return; }
     try {
-      const vision = await import(`${VISION}/vision_bundle.mjs`);
-      const fs = await vision.FilesetResolver.forVisionTasks(`${VISION}/wasm`);
-      landmarker = await vision.PoseLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1 });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
-      video.srcObject = stream; await video.play();
-      overlay.width = video.videoWidth; overlay.height = video.videoHeight;
-      on = true; button.textContent = 'KAMERA LÄUFT'; button.disabled = true;
-      status.textContent = 'Kamera läuft. Ganzer Körper ins Bild, 2–3 m Abstand.';
-      loop();
-    } catch (e) { status.textContent = 'Kamera oder Modell ging nicht: ' + e.message; }
-  };
+      video.muted = true; video.playsInline = true; video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
+      video.srcObject = stream;
+      if (video.readyState < 1) await new Promise(r => video.addEventListener('loadedmetadata', r, { once: true }));
+      await video.play().catch(() => {});            // muted inline video may play without it; the frames still arrive
+      overlay.width = video.videoWidth || 640; overlay.height = video.videoHeight || 480;
+      say('Kamera an. Lade das Pose-Modell (einmalig ca. 10 MB)…');
+      landmarker = await makeLandmarker();
+    } catch (e) {
+      stream.getTracks().forEach(t => t.stop()); busy = false;
+      say('Das Pose-Modell ging nicht: ' + (e.message || e)); return;
+    }
+    on = true; busy = false;
+    btns.forEach(b => { b.textContent = 'KAMERA LÄUFT'; b.disabled = true; });
+    say('Kamera läuft. Ganzer Körper ins Bild, 2–3 m Abstand.');
+    loop();
+  }
+  btns.forEach(b => (b.onclick = start));
 
   function loop() {
     const ts = performance.now();
-    if (video.readyState >= 2 && ts !== lastTs) {
-      lastTs = ts;
-      const r = landmarker.detectForVideo(video, ts), lm = r.landmarks && r.landmarks[0];
-      og.clearRect(0, 0, overlay.width, overlay.height);
-      if (lm) { draw(lm); classify(lm); } else release();
+    // on the CPU (phones) only new camera frames are worth the work
+    if (video.readyState >= 2 && ts !== lastTs && (!cpu || video.currentTime !== lastVt)) {
+      lastTs = ts; lastVt = video.currentTime;
+      try {
+        const r = landmarker.detectForVideo(video, ts), lm = r.landmarks && r.landmarks[0];
+        og.clearRect(0, 0, overlay.width, overlay.height);
+        if (lm) { draw(lm); classify(lm); } else release();
+        fails = 0;
+      } catch (e) {
+        release();
+        if (++fails === 30) { console.error(e); say('Die Pose-Erkennung hakt: ' + (e.message || e)); }
+      }
     }
     requestAnimationFrame(loop);
   }

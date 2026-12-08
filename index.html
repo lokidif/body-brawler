@@ -24,6 +24,9 @@ html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:15
 .nm{font-size:1.9cqw;display:flex;gap:1cqw;align-items:baseline}
 .r .nm{justify-content:flex-end}
 .nm small{font-size:1.1cqw;color:var(--teal)}
+.wins{display:inline-flex;gap:.8cqw;margin:0 .8cqw;align-self:center}
+.wins i{display:block;width:1.1cqw;height:1.1cqw;transform:rotate(45deg);background:#1c252d;border:.22cqw solid #000;box-shadow:0 0 0 .12cqw #5a6772}
+.wins i.on{background:var(--sod);box-shadow:0 0 .9cqw var(--sod)}
 .hp{position:relative;height:2cqw;margin-top:.6cqw;background:#3a0f18;border:.35cqw solid #000}
 .hp i,.hp b{position:absolute;top:0;bottom:0;display:block}
 .hp b{background:#f4f1e8}
@@ -59,8 +62,39 @@ html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:15
 #stageBox.hackview #gl{filter:grayscale(1) sepia(1) hue-rotate(130deg) saturate(2.2) brightness(.8)}
 #stageBox.bo #gl{filter:brightness(.12) contrast(2)}
 /* ---------- menu ---------- */
-#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.1cqw;padding:2cqw;text-align:center;
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1.1cqw;padding:2cqw;text-align:center;overflow-y:auto;
   background:linear-gradient(180deg,rgba(7,9,13,.35),rgba(7,9,13,.78) 40%,rgba(7,9,13,.78) 70%,rgba(7,9,13,.45))}
+#menu>:first-child{margin-top:auto}#menu>:last-child{margin-bottom:auto}   /* centred, but scrolls from the top when it does not fit */
+button.gym{background:var(--teal);border-color:var(--teal);color:#04171a}
+#camInfo{margin:0;font-size:clamp(12px,1.3cqw,14px);color:var(--sod);max-width:60ch}
+#camInfo:empty{display:none}
+/* ---------- gym: one move at a time, with a stick figure that shows the body part ---------- */
+#gym{position:absolute;left:50%;top:10.5cqw;transform:translateX(-50%);display:flex;gap:1.4cqw;align-items:center;width:max-content;max-width:72cqw;
+  padding:.9cqw 1.6cqw;background:rgba(3,14,18,.8);border:.25cqw solid var(--teal);box-shadow:0 0 1.6cqw rgba(54,226,207,.35);pointer-events:auto;text-shadow:none}
+#gym[hidden]{display:none}
+#gym.ok{border-color:var(--sod);box-shadow:0 0 2.4cqw rgba(255,177,59,.6)}
+#gymFig{width:max(34px,8.6cqw);height:max(42px,10.7cqw);flex:none}
+#gym .gt{display:flex;flex-direction:column;gap:.25cqw;text-align:left}
+#gymN{font-size:max(9px,1.1cqw);color:var(--teal)}
+#gym.ok #gymN{color:var(--sod)}
+#gymT{font-size:max(13px,2.5cqw);line-height:1.1;color:#fff}
+#gymB{font:600 max(11px,1.55cqw)/1.25 var(--text);color:#e8edf1}
+#gymK{font-size:max(9px,1.1cqw);color:var(--sod)}
+#gymSkip{align-self:flex-end;flex:none;min-height:0;padding:.5cqw .9cqw;font:max(9px,1.05cqw) var(--px);letter-spacing:0;background:transparent;border:.2cqw solid #3a4a57;color:var(--mute)}
+#time.word{font-size:2.6cqw;top:3.4cqw}
+/* ---------- touch buttons: phones without camera ---------- */
+#pad,#rot{display:none}
+#pad{width:100%;justify-content:space-between;align-items:flex-end;gap:8px;padding:0 8px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#pad button{min-height:0;padding:0;border-radius:10px;background:rgba(14,19,26,.75);border:1px solid #2c5a5a;color:#e8fffd;font:10px var(--px);letter-spacing:0;touch-action:none;-webkit-tap-highlight-color:transparent}
+#pad button.on{background:rgba(54,226,207,.5);border-color:var(--teal);filter:none}
+#pad .dir{display:grid;grid-template-columns:repeat(3,50px);grid-template-rows:repeat(3,46px);gap:4px}
+#pad .dir button{font-size:16px}
+#pad [data-h=up]{grid-area:1/2}#pad [data-h=left]{grid-area:2/1}#pad [data-h=right]{grid-area:2/3}#pad [data-h=duck]{grid-area:3/2}
+#pad .act{display:grid;grid-template-columns:repeat(3,62px);grid-auto-rows:44px;gap:5px}
+#pad #padMenu{color:var(--mute);border-color:#3a4a57}
+#rot{margin:0;width:100%;text-align:center;font:11px var(--px);color:var(--mute)}
+@media (pointer:coarse){body.fight #pad{display:flex}}
+@media (pointer:coarse) and (orientation:portrait) and (max-width:700px){body.fight #rot{display:block}}
 #menu h1{margin:0;font:700 clamp(26px,6.4cqw,84px)/1 var(--disp);letter-spacing:.02em;color:#fff;text-shadow:.35cqw .35cqw 0 var(--red),0 0 3cqw rgba(255,61,90,.55)}
 #menu .tag{margin:0 0 1cqw;color:var(--teal);font:500 clamp(13px,1.7cqw,20px) var(--disp);letter-spacing:.12em}
 #menu .lbl{margin:.3cqw 0 0;font-size:clamp(12px,1.35cqw,15px);color:var(--mute)}
@@ -99,19 +133,41 @@ input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 .help dd{margin:0}
 kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radius:3px;background:var(--panel);color:var(--ink)}
 @media (min-width:1000px){#wrap{flex-wrap:nowrap}#side{flex:none;width:300px}#stageBox{width:min(1280px,calc(100vw - 348px),calc((100vh - 32px)*16/9))}}
+/* phones: the menu gets the whole screen height instead of a thin 16:9 strip; a fight fills the height in landscape */
+@media (max-width:700px),(max-height:500px){
+  #wrap{padding:0;gap:10px}
+  #stageBox{border-radius:0}
+  body.inmenu #stageBox{aspect-ratio:auto;width:100%;height:100vh;height:100svh}
+  #menu{gap:8px;padding:12px}
+  #menu button:not(.ch){padding:8px 12px}
+  #menu .tag{display:none}
+  #side{padding:0 12px 16px}
+}
+@media (max-height:500px) and (orientation:landscape){
+  #menu{gap:5px}
+  #menu h1{font-size:34px}
+  body:not(.inmenu) #stageBox{width:min(100vw,calc(100vh*16/9));width:min(100vw,calc(100svh*16/9))}
+  body.fight #pad{position:fixed;left:0;right:0;bottom:6px;z-index:5;pointer-events:none;padding:0 6px}
+  #pad .dir,#pad .act{pointer-events:auto;opacity:.82}
+  #pad .dir{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,40px)}
+  #pad .act{grid-template-columns:repeat(2,56px);grid-auto-rows:36px;gap:4px}
+}
 @media (prefers-reduced-motion:reduce){#msg.pop{animation:none}}
 </style>
 </head>
-<body>
+<body class="inmenu">
 <main id="wrap">
   <div id="stageBox">
     <canvas id="gl" aria-label="Kampfbühne"></canvas>
     <div class="vig"></div>
     <div id="hud" hidden>
-      <div class="side l"><div class="nm"><span id="n1">NOVA</span> <small id="t1"></small></div><div class="hp"><b id="g1"></b><i id="h1"></i></div><div class="ram" id="r1" aria-label="RAM"></div></div>
+      <div class="side l"><div class="nm"><span id="n1">NOVA</span> <small id="t1"></small><span class="wins" id="w1" aria-label="Rundensiege"></span></div><div class="hp"><b id="g1"></b><i id="h1"></i></div><div class="ram" id="r1" aria-label="RAM"></div></div>
       <div id="time">99</div>
-      <div class="side r"><div class="nm"><small id="t2"></small> <span id="n2">HOLLIS</span></div><div class="hp"><b id="g2"></b><i id="h2"></i></div><div class="ram" id="r2" aria-label="RAM"></div></div>
+      <div class="side r"><div class="nm"><span class="wins" id="w2" aria-label="Rundensiege"></span><small id="t2"></small> <span id="n2">HOLLIS</span></div><div class="hp"><b id="g2"></b><i id="h2"></i></div><div class="ram" id="r2" aria-label="RAM"></div></div>
       <div id="msg" role="status"></div><div id="sub"></div><div id="hint"></div><div id="call"></div>
+      <div id="gym" hidden><canvas id="gymFig" width="100" height="124" aria-hidden="true"></canvas>
+        <div class="gt"><span id="gymN"></span><b id="gymT"></b><span id="gymB"></span><span id="gymK"></span></div>
+        <button type="button" id="gymSkip">WEITER ▶</button></div>
       <div id="hackMenu" hidden><span class="hl">◀ KURZSCHLUSS<small>Gegner 1 s eingefroren</small></span><span class="hu">▲ GLITCH<small>links/rechts vertauscht</small></span><span class="hr">BLACKOUT ▶<small>Bild flackert, CPU wird langsam</small></span></div>
     </div>
     <div id="menu">
@@ -131,8 +187,9 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
           <button type="button" class="ch" data-p2="luxe" aria-pressed="false"><img src="assets/zb/pt_luxe.jpg" alt="">LUXE</button>
         </div></div>
       </div>
-      <p class="lbl">Gegen den Computer</p>
+      <p class="lbl">Erst üben, dann gegen den Computer</p>
       <div class="row">
+        <button type="button" class="gym" id="gymBtn">GYM</button>
         <button type="button" data-d="easy">LEICHT</button>
         <button type="button" data-d="normal">MITTEL</button>
         <button type="button" data-d="hard">SCHWER</button>
@@ -143,14 +200,20 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
         <input id="code" maxlength="5" placeholder="CODE" aria-label="Raumcode" autocomplete="off" spellcheck="false">
         <button type="button" class="ghost" id="join">BEITRETEN</button>
       </div>
-      <div class="row"><button type="button" class="ghost" id="stageBtn">STAGE: NEON-PLAZA</button></div>
+      <div class="row"><button type="button" class="ghost" id="stageBtn">STAGE: NEON-PLAZA</button><button type="button" class="ghost" id="camMenu">KAMERA STARTEN</button></div>
+      <p id="camInfo" aria-live="polite"></p>
       <p id="netInfo" aria-live="polite"></p>
       <p id="link"></p>
     </div>
   </div>
+  <div id="pad" aria-label="Touch-Steuerung">
+    <div class="dir"><button type="button" data-h="up" data-t="jump" aria-label="Springen">▲</button><button type="button" data-h="left" aria-label="Links">◀</button><button type="button" data-h="right" aria-label="Rechts">▶</button><button type="button" data-h="duck" aria-label="Ducken">▼</button></div>
+    <div class="act"><button type="button" data-t="punch">SCHLAG</button><button type="button" data-t="kick">TRITT</button><button type="button" data-h="block">BLOCK</button><button type="button" data-t="special">SPEZIAL</button><button type="button" data-t="throw">WURF</button><button type="button" data-t="hack">HACK</button><button type="button" data-t="ult">ULTI</button><button type="button" id="padMenu">MENÜ</button></div>
+  </div>
+  <p id="rot">Handy quer halten, dann wird das Bild größer.</p>
   <aside id="side">
     <button type="button" id="camBtn">KAMERA STARTEN</button>
-    <p id="status">Ohne Kamera geht es mit Tastatur oder Controller.</p>
+    <p id="status">Ohne Kamera geht es mit Tastatur, Controller oder (am Handy) mit Touch-Knöpfen.</p>
     <div id="camBox"><video id="cam" playsinline muted></video><canvas id="overlay"></canvas></div>
     <div class="meter" id="meter">SCHLAG <b>0%</b> · TRITT <b>0%</b> · BLOCK <b>0%</b><br>BEREIT</div>
     <div class="help">
@@ -180,6 +243,6 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
   </aside>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="js/game.js?v=14"></script>
+<script type="module" src="js/game.js?v=15"></script>
 </body>
 </html>

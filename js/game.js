@@ -2,7 +2,7 @@
 // Fixed 60 Hz steps in world units (2 units = 1 m). world.js draws, this file decides.
 // Online is host-authoritative: the host simulates and sends snapshots, the guest only sends input and draws.
 import * as W from './world.js?v=8';
-import { initPose } from './pose.js?v=4';
+import { initPose } from './pose.js?v=5';
 
 const $ = id => document.getElementById(id);
 const FH = W.FH, STEP = 1000 / 60;
@@ -36,6 +36,21 @@ const DIFF = {
   normal: { label: 'MITTEL', think: [14, 32], block: 0.4, duck: 0.15, attack: 0.55, speed: 0.9, dmg: 1, special: 0.25, throw: 0.12, hack: 0.05, ult: 0.7 },
   hard:   { label: 'SCHWER', think: [6, 16], block: 0.65, duck: 0.25, attack: 0.75, speed: 1.05, dmg: 1.25, special: 0.35, throw: 0.2, hack: 0.1, ult: 1 },
 };
+// the gym: one move after the other against a dummy; done() says when the player has managed it
+// b: the body gesture, key / pad / tap: keyboard, controller, touch buttons; seq: the stick-figure poses that show it; foe: the dummy punches
+const LESSONS = [
+  { t: 'LAUFEN', b: 'Zur Seite lehnen, mal links, mal rechts', key: 'A / D', pad: 'Stick', tap: '◀ ▶', seq: ['leanL', 'leanR'], done: g => g.moved > 4 },
+  { t: 'SCHLAG', b: 'Einen Arm schnell nach vorn strecken', key: 'J', pad: 'X', tap: 'SCHLAG', seq: ['guard', 'punch'], done: () => P.state === 'punch' },
+  { t: 'TRITT', b: 'Ein Knie hoch bis auf Hüfthöhe', key: 'K', pad: 'A', tap: 'TRITT', seq: ['stand', 'kick'], done: () => P.state === 'kick' },
+  { t: 'BLOCK', b: 'Beide Hände vors Gesicht. Der Dummy schlägt jetzt zu!', key: 'L halten', pad: 'RB', tap: 'BLOCK halten', seq: ['stand', 'block'], foe: true, done: g => g.blocked },
+  { t: 'DUCKEN', b: 'In die Knie gehen: seine Schläge gehen drüber', key: 'S halten', pad: 'unten', tap: '▼ halten', seq: ['stand', 'duck'], foe: true, done: g => g.dodged || g.duckT > 90 },
+  { t: 'AUS DER HOCKE', b: 'Geduckt schlagen trifft tief, geduckt ein Bein zur Seite fegt', key: 'S + J oder K', pad: 'unten + X oder A', tap: '▼ + SCHLAG oder TRITT', seq: ['duck', 'dpunch', 'duck', 'dsweep'], done: () => P.state === 'cpunch' || P.state === 'sweep' },
+  { t: 'SPRUNG', b: 'Hochspringen', key: 'W / Leertaste', pad: 'oben', tap: '▲', seq: ['stand', 'jump'], done: () => P.state === 'jump' || P.state === 'airkick' },
+  { t: 'SPECIAL', b: 'Mit Abstand: beide Hände nach vorn stoßen', key: 'U', pad: 'B', tap: 'SPEZIAL', seq: ['guard', 'both'], done: () => P.state === 'special' },
+  { t: 'WERFEN', b: 'Nah ran, dann beide Hände nach vorn: packen und werfen', key: 'I', pad: 'Y', tap: 'WURF', seq: ['guard', 'both'], close: true, done: () => P.state === 'throw' },
+  { t: 'HACK', b: 'RAM ist voll. Finger an die Schläfe, dann mit der anderen Hand zur Seite oder nach oben zeigen', key: 'H, dann A / W / D', pad: 'LT, dann Stick', tap: 'HACK, dann ◀ ▲ ▶', seq: ['stand', 'temple', 'point'], ram: true, done: g => g.hacked },
+  { t: 'ULTIMATE', b: 'Arme über dem Kopf kreuzen', key: 'O', pad: 'RT', tap: 'ULTI', seq: ['stand', 'cross'], ram: true, done: () => P.state === 'ult' },
+];
 const LAUNCH = { reel: 1, fly: 1, land: 1, down: 1, getup: 1 };
 const SAFE = { ...LAUNCH, ko: 1, held: 1 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -44,16 +59,21 @@ const ease = k => 1 - (1 - k) * (1 - k);
 // ---------- state ----------
 let mode = 'menu', diffKey = 'normal', stageIdx = 0, stageW = 64, props = [];
 let myChar = 'nova', cpuChar = 'hollis', p2Char = 'hollis';
-let P, C, timer, msg, sub, msgT, over, overT, winner, stop, slow, steps = 0;
+let P, C, timer, msg, sub, msgT, over, overT, winner, stop, slow, steps = 0, gym = null;
+let wins = [0, 0], round = 1, matchDone = false;     // best of three: two round wins take the match
 const shots = [], events = []; let evId = 0;
 const fighter = (slot, ch, x, face, mul) => ({ slot, ch, name: CHARS[ch].name, x, y: 0, vx: 0, vy: 0, face, hp: 100, ram: 0, mul,
   state: 'idle', t: 0, cool: 0, hitDone: false, flash: 0, zap: 0, glitch: 0, bo: 0, step: 0, rot: 0, ko: false, air: false });
-function reset() {
-  const c2 = mode === 'cpu' ? cpuChar : mode === 'host' ? p2Char : C?.ch ?? cpuChar;
-  P = fighter(0, myChar, -3.5, 1, 1); C = fighter(1, c2, 3.5, -1, mode === 'cpu' ? DIFF[diffKey].dmg : 1);
-  timer = 99; msg = 'FIGHT!'; sub = ''; msgT = 70; over = false; overT = 0; winner = null; stop = 0; slow = 0; shots.length = 0;
-  props.forEach(p => (p.hits = 0)); W.setProps(props.map(() => 0));
+// full: a new match (round wins, RAM and broken props start over); otherwise just the next round
+function reset(full = true) {
+  const c2 = mode === 'cpu' || mode === 'gym' ? cpuChar : mode === 'host' ? p2Char : C?.ch ?? cpuChar;
+  const ram = full ? [0, 0] : [P.ram, C.ram];
+  P = fighter(0, myChar, -3.5, 1, 1); C = fighter(1, c2, 3.5, -1, mode === 'cpu' ? DIFF[diffKey].dmg : mode === 'gym' ? 0.4 : 1);
+  P.ram = ram[0]; C.ram = ram[1];
+  if (full) { wins = [0, 0]; round = 1; props.forEach(p => (p.hits = 0)); W.setProps(props.map(() => 0)); }
+  timer = 99; msg = mode === 'gym' ? 'GYM' : 'RUNDE ' + round; sub = ''; msgT = 100; over = false; matchDone = false; overT = 0; winner = null; stop = 0; slow = 0; shots.length = 0;
   ai = {}; aiT = 0; for (const k of SHOTS) pend[k] = false;
+  gym = mode === 'gym' ? { i: 0, t: 0, ok: 0, moved: 0, px: P.x, duckT: 0, blocked: false, dodged: false, hacked: false } : null;
   W.snapCamera(0); dressSlots(P.ch, C.ch);
 }
 const lim = () => stageW / 2 - 1.5;
@@ -166,10 +186,11 @@ function update(f, o, c, mul) {
 function strike(f, o, m) {
   const dx = (o.x - f.x) * f.face;
   if (dx < -0.3 || dx > m.reach || Math.abs(o.y - f.y) > (m.dy ?? 1.9) || invuln(o)) return;
-  if (m.high && o.state === 'duck') return;
+  if (m.high && o.state === 'duck') { if (gym && o === P) gym.dodged = true; return; }
   f.hitDone = true;
   const hx = o.x - f.face * 0.45, hy = o.y + FH * m.hy, dmg = Math.round(m.dmg * power(f));
   if (o.state === 'block' && !m.low) {               // guarded: a little damage, a little push, no stagger (a sweep goes under)
+    if (gym && o === P) gym.blocked = true;
     o.hp = Math.max(0, o.hp - Math.round(dmg * 0.2));
     o.x = clamp(o.x + f.face * 0.3, -lim(), lim()); o.flash = 6; stop = 3; gainRam(o, 0.5);
     emit({ k: 'block', x: hx, y: hy, dir: f.face });
@@ -269,6 +290,7 @@ function applyHack(f, o, dir) {
   else o.bo = Math.round(120 * m);
   emit({ k: 'hack', x: o.x, y: FH * 0.6, by: f.ch }); call(f, label);
   setState(f, 'idle');
+  if (gym && f === P) gym.hacked = true;
 }
 
 // knocked away: reel, fly, slam into the nearest breakable behind (or just land), lie, get up
@@ -336,14 +358,23 @@ function separate() {
   }
 }
 function ko(loser, by) {
+  if (mode === 'gym') { loser.hp = 100; return; }    // nobody goes down in the gym
   loser.ko = true;
   if (over) return;
-  over = true; winner = by; msg = 'K.O.'; sub = by.name + ' GEWINNT'; msgT = 1e9; slow = 60;
+  over = true; winner = by; msg = 'K.O.'; msgT = 1e9; slow = 60; endRound();
 }
 function timeUp() {
   over = true; msg = 'ZEIT!'; msgT = 1e9;
-  if (P.hp === C.hp) { winner = null; sub = 'UNENTSCHIEDEN'; } else { winner = P.hp > C.hp ? P : C; sub = winner.name + ' GEWINNT'; }
+  winner = P.hp === C.hp ? null : P.hp > C.hp ? P : C; endRound();
 }
+function endRound() {
+  if (winner) wins[winner.slot]++;
+  matchDone = wins[0] >= 2 || wins[1] >= 2 || round >= 5;   // five drawn-out rounds at most
+  if (!matchDone) sub = winner ? `${winner.name} GEWINNT RUNDE ${round}` : `RUNDE ${round}: UNENTSCHIEDEN`;
+  else if (wins[0] === wins[1]) sub = 'UNENTSCHIEDEN';
+  else sub = `${(wins[0] > wins[1] ? P : C).name} GEWINNT ${Math.max(...wins)}:${Math.min(...wins)}`;
+}
+function nextRound() { round++; reset(false); }
 
 // ---------- computer opponent ----------
 let ai = {}, aiT = 0;
@@ -388,12 +419,47 @@ function cpu() {
   else ai.block = true;
 }
 
+// ---------- the gym dummy and the lesson checks ----------
+function dummy() {
+  for (const k in ai) delete ai[k];
+  const L = LESSONS[gym.i];
+  if (!L || gym.ok || SAFE[C.state] || SAFE[P.state]) return;
+  const dist = Math.abs(P.x - C.x), toward = P.x < C.x ? 'left' : 'right', away = toward === 'left' ? 'right' : 'left';
+  ai.speed = 0.6;
+  if (L.t === 'SPECIAL' && dist < 5.5) { ai[away] = true; return; }   // the special needs room, or it turns into a grab
+  if ((L.foe || L.close) && dist > 2.8) { ai[toward] = true; return; }
+  if (L.foe && --aiT <= 0) { aiT = 75; ai.punch = true; }
+}
+function nextLesson() {
+  Object.assign(gym, { i: gym.i + 1, t: 0, ok: 0, moved: 0, px: P.x, duckT: 0, blocked: false, dodged: false, hacked: false });
+  if (!LESSONS[gym.i]) call(P, 'GESCHAFFT!');
+}
+function gymTick(live) {
+  if (!live) return;
+  if (P.hp < 40) P.hp = 100;
+  if (C.hp < 30) C.hp = 100;
+  const L = LESSONS[gym.i], busy = P.state === 'hack' || P.state === 'ult';
+  if (!L) { if (!busy) P.ram = Math.min(RAM, P.ram + 0.02); return; }   // free practice afterwards: the RAM refills
+  if (gym.ok > 0) { if (--gym.ok === 0) nextLesson(); return; }
+  if (L.ram && !busy) P.ram = RAM;
+  gym.t++;
+  if (P.state === 'walk' || P.state === 'back') gym.moved += Math.abs(P.x - gym.px);
+  gym.px = P.x;
+  if (P.state === 'duck') gym.duckT++;
+  if (L.done(gym)) { gym.ok = 50; call(P, 'SAUBER!'); }
+  else if (gym.t > 60 * 30) nextLesson();            // stuck for half a minute: on to the next one
+}
+function skipLesson() {
+  if (mode !== 'gym' || !gym) return;
+  if (LESSONS[gym.i]) nextLesson(); else reset();   // after the last one: start over
+}
+
 // ---------- input: keyboard, gamepad, body; one-shots wait in pend until a step uses them ----------
-const keys = {}, pad = {}, poseIn = {}, remote = {}, pend = {}, latch = {};   // latch: a held key tapped between two steps still counts once
+const keys = {}, pad = {}, poseIn = {}, tch = {}, remote = {}, pend = {}, latch = {};   // latch: a held key tapped between two steps still counts once
 const SHOTS = ['punch', 'kick', 'jump', 'special', 'throw', 'hack', 'ult'];
 const HELD = ['left', 'right', 'up', 'block', 'duck'];
 function gather() {
-  const S = [keys, pad, poseIn], c = {};
+  const S = [keys, pad, poseIn, tch], c = {};
   for (const s of S) for (const k of SHOTS) if (s[k]) { pend[k] = true; s[k] = false; }
   for (const k of HELD) { c[k] = S.some(s => s[k]) || !!latch[k]; latch[k] = false; }
   for (const k of SHOTS) c[k] = pend[k];
@@ -409,11 +475,26 @@ addEventListener('keydown', e => {
     if (TAPS[k]) keys[TAPS[k]] = true;
     if (k === 'enter' && isOver()) restart();
     if (k === 'escape' && mode !== 'menu') showMenu();
+    if (k === 'n') skipLesson();
   }
   if (mode !== 'menu' && (k === ' ' || k.startsWith('arrow'))) e.preventDefault();
 });
 addEventListener('keyup', e => { const k = KEYS[e.key.toLowerCase()]; if (k) keys[k] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; for (const k in tch) tch[k] = false; });
+// touch buttons (phones): data-h is held while the finger is down, data-t fires once per tap
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+document.querySelectorAll('#pad [data-h], #pad [data-t]').forEach(b => {
+  const h = b.dataset.h, t = b.dataset.t;
+  const up = () => { b.classList.remove('on'); if (h) tch[h] = false; };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); b.classList.add('on');
+    try { b.setPointerCapture(e.pointerId); } catch (err) { /* no capture: pointerup still releases */ }
+    if (h) tch[h] = latch[h] = true;
+    if (t) tch[t] = true;
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+});
 // Xbox layout: X punch, A kick, B special, Y or LB throw, RB block, LT hack (stick picks), RT ultimate, up jumps
 const padPrev = [];
 let padUp = false;
@@ -440,9 +521,9 @@ function step() {
   const c1 = gather();
   if (mode === 'guest') { sendInput(c1); return; }
   if (mode === 'menu') { for (const k of SHOTS) pend[k] = false; return; }
-  if (msgT > 0 && !over) msgT--;
+  if (msgT > 0 && !over) { msgT--; if (msgT === 40 && mode !== 'gym') msg = 'FIGHT!'; }
   const live = !over && msgT < 40;
-  const c2 = mode === 'cpu' ? ai : remote;
+  const c2 = mode === 'cpu' || mode === 'gym' ? ai : remote;
   const hk = P.state === 'hack' ? P : C.state === 'hack' ? C : null;
   if (hk && live) {                                  // hack: only the hacker moves
     if (hk === C && mode === 'cpu') cpu();
@@ -451,14 +532,16 @@ function step() {
   } else if (stop > 0) stop--;
   else if (slow > 0 && slow-- % 2) { /* K.O. slow motion: every other step stands still */ }
   else {
-    if (mode === 'cpu') cpu();
+    if (mode === 'cpu') cpu(); else if (mode === 'gym') dummy();
     update(P, C, live ? c1 : NONE);
     update(C, P, live ? c2 : NONE);
     separate(); updateShots();
     clearShots();
-    if (live) { timer -= 1 / 60; if (timer <= 0) { timer = 0; timeUp(); } }
+    if (live && mode !== 'gym') { timer -= 1 / 60; if (timer <= 0) { timer = 0; timeUp(); } }
     if (over && ++overT > 50 && winner && ['idle', 'walk', 'block', 'duck'].includes(winner.state) && winner.y <= 0) setState(winner, 'win');
+    if (over && !matchDone && overT > 170 && mode !== 'guest') nextRound();
   }
+  if (gym) gymTick(live);
   if (mode === 'host') net.send({ t: 's', s: snap() });
 }
 function clearShots() { for (const k of SHOTS) pend[k] = remote[k] = false; }
@@ -494,7 +577,7 @@ const look = f => ({ ch: f.ch, x: r3(f.x), y: r3(f.y), face: f.face, frame: fram
   glitch: f.glitch, bo: f.bo, moving: f.state === 'walk' || f.state === 'back', hp: f.hp, ram: r3(f.ram) });
 const shotLook = () => shots.map(s => ({ x: r3(s.x), y: r3(s.y), ch: s.ch, big: s.big, d: Math.sign(s.vx) }));
 const hackSlot = () => (P.state === 'hack' ? 0 : C.state === 'hack' ? 1 : -1);
-const snap = () => ({ P: look(P), C: look(C), sh: shotLook(), hk: hackSlot(), tm: r3(timer), msg, sub, mt: msgT, over, st: STAGES[stageIdx][0],
+const snap = () => ({ P: look(P), C: look(C), sh: shotLook(), hk: hackSlot(), tm: r3(timer), msg, sub, mt: msgT, over, w: wins, dn: matchDone, st: STAGES[stageIdx][0],
   h: props.map(p => p.hits), ev: events.filter(e => steps - e.s < 20), n: evId });
 
 // ---------- online (PeerJS, host-authoritative) ----------
@@ -543,9 +626,9 @@ function hostRoom() {
     c.on('data', m => {
       if (m.t === 'i') takeInput(m);
       if (m.t === 'h' && CHARS[m.ch]) { p2Char = m.ch; reset(); }
-      if (m.t === 'r' && over) reset();
+      if (m.t === 'r' && matchDone) reset();
     });
-    c.on('close', () => { net.conn = null; if (mode === 'host' && !over) { over = true; msg = 'VERBINDUNG WEG'; sub = ''; msgT = 1e9; } });
+    c.on('close', () => { net.conn = null; if (mode === 'host' && !matchDone) { over = matchDone = true; msg = 'VERBINDUNG WEG'; sub = ''; msgT = 1e9; } });
   });
   net.peer.on('error', e => { netInfo.textContent = 'Fehler: ' + e.type + '. Versuch es nochmal.'; });
 }
@@ -576,16 +659,22 @@ function loadStage(key) {
   }).catch(e => console.error(e)).finally(() => { stagePending--; });
   return stageQ;
 }
-const isOver = () => (mode === 'guest' ? !!gs?.over || lost : over);
+const isOver = () => (mode === 'guest' ? !!(gs?.dn ?? gs?.over) || lost : matchDone);   // the match, not just a round
 function restart() {
   if (mode === 'guest') { if (!lost) net.send({ t: 'r' }); return; }
   if (mode === 'cpu' || mode === 'host') reset();
 }
 function startCpu(d) { diffKey = d; mode = 'cpu'; reset(); hideMenu(); }
-function hideMenu() { menu.hidden = true; hudEl.hidden = false; document.activeElement?.blur(); }
+function startGym() { mode = 'gym'; reset(); hideMenu(); }
+function hideMenu() {
+  menu.hidden = true; hudEl.hidden = false; document.activeElement?.blur();
+  document.body.classList.remove('inmenu'); document.body.classList.add('fight');
+}
 function showMenu() {
   closeNet(); mode = 'menu'; gs = null; lost = false; reset();
   menu.hidden = false; hudEl.hidden = true; netInfo.textContent = ''; linkEl.textContent = '';
+  document.body.classList.add('inmenu'); document.body.classList.remove('fight');
+  for (const k in tch) tch[k] = false;
 }
 function pickChar(row, id) {
   if (row === 1) { myChar = id; if (cpuChar === id) cpuChar = IDS.find(x => x !== id); }
@@ -597,6 +686,10 @@ function pickChar(row, id) {
 document.querySelectorAll('[data-p1]').forEach(b => (b.onclick = () => pickChar(1, b.dataset.p1)));
 document.querySelectorAll('[data-p2]').forEach(b => (b.onclick = () => pickChar(2, b.dataset.p2)));
 document.querySelectorAll('[data-d]').forEach(b => (b.onclick = () => startCpu(b.dataset.d)));
+$('gymBtn').onclick = startGym;
+$('gymSkip').onclick = skipLesson;
+$('padMenu').onclick = () => { if (mode !== 'menu') showMenu(); };
+box.addEventListener('pointerdown', e => { if (mode !== 'menu' && isOver() && !e.target.closest('button')) restart(); });   // tap = play again
 $('host').onclick = hostRoom;
 $('join').onclick = () => joinRoom($('code').value);
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom($('code').value); });
@@ -609,7 +702,69 @@ const qRoom = new URLSearchParams(location.search).get('room');
 if (qRoom) { $('code').value = qRoom.toUpperCase(); netInfo.textContent = `Einladung zu Raum ${qRoom.toUpperCase()}. Kämpfer wählen, dann BEITRETEN drücken.`; }
 
 // ---------- HUD ----------
-const H = {}; for (const id of ['h1', 'h2', 'g1', 'g2', 't1', 't2', 'n1', 'n2', 'r1', 'r2', 'time', 'msg', 'sub', 'hint', 'call', 'hackMenu']) H[id] = $(id);
+const H = {}; for (const id of ['h1', 'h2', 'g1', 'g2', 't1', 't2', 'n1', 'n2', 'r1', 'r2', 'w1', 'w2', 'time', 'msg', 'sub', 'hint', 'call', 'hackMenu', 'gym', 'gymFig', 'gymN', 'gymT', 'gymB', 'gymK', 'gymSkip']) H[id] = $(id);
+// gym stick figure, 13 points in a 100 x 112 box: head, shoulders L/R, elbows, hands, hips, knees, feet (L/R as seen on screen)
+const FIG = {
+  stand:  [[50, 14], [40, 28], [60, 28], [36, 43], [64, 43], [37, 57], [63, 57], [44, 58], [56, 58], [43, 79], [57, 79], [42, 100], [58, 100]],
+  guard:  [[50, 14], [40, 28], [60, 28], [34, 42], [66, 42], [43, 27], [57, 27], [44, 58], [56, 58], [42, 79], [58, 79], [40, 100], [60, 100]],
+  punch:  [[50, 14], [40, 28], [60, 28], [34, 42], [78, 28], [43, 27], [95, 27], [44, 58], [56, 58], [42, 79], [58, 79], [40, 100], [60, 100]],
+  kick:   [[50, 14], [40, 28], [60, 28], [34, 42], [66, 42], [43, 27], [57, 27], [44, 58], [56, 58], [42, 79], [68, 60], [40, 100], [72, 80]],
+  block:  [[50, 14], [40, 28], [60, 28], [37, 28], [63, 28], [46, 13], [54, 13], [44, 58], [56, 58], [43, 79], [57, 79], [42, 100], [58, 100]],
+  duck:   [[50, 42], [40, 54], [60, 54], [34, 66], [66, 66], [43, 54], [57, 54], [43, 78], [57, 78], [30, 86], [70, 86], [38, 100], [62, 100]],
+  dpunch: [[50, 42], [40, 54], [60, 54], [34, 66], [78, 54], [43, 54], [95, 53], [43, 78], [57, 78], [30, 86], [70, 86], [38, 100], [62, 100]],
+  dsweep: [[48, 42], [38, 54], [58, 54], [32, 66], [64, 66], [41, 54], [55, 54], [41, 78], [55, 78], [30, 86], [76, 94], [38, 100], [97, 100]],
+  jump:   [[50, -2], [40, 12], [60, 12], [33, 2], [67, 2], [36, -8], [64, -8], [44, 42], [56, 42], [37, 58], [63, 58], [42, 78], [58, 78]],
+  both:   [[50, 14], [40, 28], [60, 28], [23, 29], [77, 29], [6, 28], [94, 28], [44, 58], [56, 58], [42, 79], [58, 79], [40, 100], [60, 100]],
+  temple: [[50, 14], [40, 28], [60, 28], [28, 22], [64, 43], [41, 10], [63, 57], [44, 58], [56, 58], [43, 79], [57, 79], [42, 100], [58, 100]],
+  point:  [[50, 14], [40, 28], [60, 28], [28, 22], [77, 28], [41, 10], [95, 24], [44, 58], [56, 58], [43, 79], [57, 79], [42, 100], [58, 100]],
+  cross:  [[50, 14], [40, 28], [60, 28], [33, 9], [67, 9], [60, -6], [40, -6], [44, 58], [56, 58], [43, 79], [57, 79], [42, 100], [58, 100]],
+};
+const lean = dx => FIG.stand.map(([x, y], i) => [x + dx * (i < 7 ? 1 : i < 9 ? 0.5 : 0.15), y]);
+FIG.leanL = lean(-11); FIG.leanR = lean(11);
+const BONES = [[1, 2], [1, 3], [3, 5], [2, 4], [4, 6], [1, 7], [2, 8], [7, 8], [7, 9], [9, 11], [8, 10], [10, 12]];
+const figCtx = H.gymFig.getContext('2d');
+function drawFig(seq, t) {                           // loops through the poses: a quick move, then a hold
+  const n = seq.length, u = (t / 0.9) % n, i = Math.floor(u), k = Math.min(1, (u - i) / 0.3), e = k * k * (3 - 2 * k);
+  const a = FIG[seq[(i + n - 1) % n]], b = FIG[seq[i]], p = a.map((q, j) => [q[0] + (b[j][0] - q[0]) * e, q[1] + (b[j][1] - q[1]) * e + 12]);
+  const g = figCtx; g.clearRect(0, 0, 100, 124);
+  g.lineCap = 'round'; g.lineWidth = 5; g.strokeStyle = '#36e2cf';
+  g.beginPath();
+  for (const [s, d] of BONES) { g.moveTo(p[s][0], p[s][1]); g.lineTo(p[d][0], p[d][1]); }
+  g.moveTo(p[0][0], p[0][1] + 7); g.lineTo((p[1][0] + p[2][0]) / 2, (p[1][1] + p[2][1]) / 2);
+  g.stroke();
+  g.beginPath(); g.arc(p[0][0], p[0][1], 7.5, 0, Math.PI * 2); g.fillStyle = '#36e2cf'; g.fill();
+  g.fillStyle = '#ffb13b'; for (const j of [5, 6, 11, 12]) { g.beginPath(); g.arc(p[j][0], p[j][1], 4, 0, Math.PI * 2); g.fill(); }
+}
+let gymShown = '';
+function gymHud() {
+  const on = mode === 'gym' && !!gym;
+  H.gym.hidden = !on;
+  if (!on) { gymShown = ''; return; }
+  const L = LESSONS[gym.i], key = L ? gym.i + (gym.ok ? 'ok' : '') : 'free';
+  if (key !== gymShown) {
+    gymShown = key;
+    H.gym.classList.toggle('ok', !!(L && gym.ok));
+    if (L) {
+      H.gymN.textContent = gym.ok ? '✓ SAUBER!' : `ÜBUNG ${gym.i + 1} VON ${LESSONS.length}`;
+      H.gymT.textContent = L.t; H.gymB.textContent = L.b;
+      H.gymK.textContent = TOUCH ? 'Knopf: ' + L.tap : `Taste ${L.key} · Controller ${L.pad}`;
+      H.gymSkip.textContent = 'WEITER ▶';
+    } else {
+      H.gymN.textContent = 'GYM'; H.gymT.textContent = 'GESCHAFFT!';
+      H.gymB.textContent = 'Jetzt frei üben, so lange du willst. Die RAM lädt sich von selbst.';
+      H.gymK.textContent = TOUCH ? 'MENÜ-Knopf = zurück' : 'ESC = Menü · N = alles nochmal';
+      H.gymSkip.textContent = 'NOCHMAL';
+    }
+  }
+  drawFig(L ? L.seq : ['guard', 'punch', 'guard', 'kick'], clock);
+}
+let winsShown = '';
+function winPips(w) {                                // two diamonds per fighter: round wins
+  const key = mode === 'gym' ? 'gym' : w.join();
+  if (key === winsShown) return;
+  winsShown = key;
+  [H.w1, H.w2].forEach((el, s) => (el.innerHTML = mode === 'gym' ? '' : [0, 1].map(i => `<i class="${w[s] > i ? 'on' : ''}"></i>`).join('')));
+}
 for (const r of [H.r1, H.r2]) r.innerHTML = '<i>RAM</i>' + '<b></b>'.repeat(RAM);
 let lag1 = 100, lag2 = 100, shownMsg = '', callT = 0;
 function showCall(text, slot) { H.call.textContent = text; H.call.dataset.side = slot; H.call.classList.remove('pop'); void H.call.offsetWidth; H.call.classList.add('pop'); callT = 1.4; }
@@ -625,11 +780,14 @@ function hud(a, b, tm, m, s, mt, ov, hk, dt) {
   H.h1.style.width = a.hp + '%'; H.h2.style.width = b.hp + '%'; H.g1.style.width = lag1 + '%'; H.g2.style.width = lag2 + '%';
   H.n1.textContent = CHARS[a.ch].name; H.n2.textContent = CHARS[b.ch].name;
   ramCells(H.r1, a.ram, CHARS[a.ch].hack); ramCells(H.r2, b.ram, CHARS[b.ch].hack);
-  H.time.textContent = Math.ceil(tm);
+  const tt = mode === 'gym' ? 'GYM' : String(Math.ceil(tm));
+  if (H.time.textContent !== tt) { H.time.textContent = tt; H.time.classList.toggle('word', mode === 'gym'); }
+  winPips(mode === 'guest' ? gs?.w || [0, 0] : wins);
+  gymHud();
   const text = mt > 0 ? m : '';
   if (text !== shownMsg) { shownMsg = text; H.msg.textContent = text; H.msg.classList.remove('pop'); void H.msg.offsetWidth; if (text) H.msg.classList.add('pop'); }
   H.sub.textContent = ov ? s : '';
-  H.hint.textContent = ov ? 'HÄNDE HOCH · ENTER · START = NOCHMAL   ESC = MENÜ' : '';
+  H.hint.textContent = !isOver() ? '' : TOUCH ? 'TIPPEN = NOCHMAL   MENÜ-KNOPF = MENÜ' : 'HÄNDE HOCH · ENTER · START = NOCHMAL   ESC = MENÜ';
   if (callT > 0 && (callT -= dt) <= 0) H.call.textContent = '';
   const me = mode === 'guest' ? 1 : 0, on = net.conn?.open;
   H.hackMenu.hidden = hk !== me;                   // only the hacker sees the three choices
@@ -637,6 +795,7 @@ function hud(a, b, tm, m, s, mt, ov, hk, dt) {
   const myBo = (me ? b : a).bo > 0;
   box.classList.toggle('bo', myBo && Math.random() < 0.4);
   if (mode === 'cpu') { H.t1.textContent = 'DU'; H.t2.textContent = 'CPU · ' + DIFF[diffKey].label; }
+  else if (mode === 'gym') { H.t1.textContent = 'DU'; H.t2.textContent = 'DUMMY'; }
   else if (mode === 'host') { H.t1.textContent = 'DU'; H.t2.textContent = on ? 'ONLINE' : 'GETRENNT'; }
   else if (mode === 'guest') { H.t1.textContent = on ? 'ONLINE' : 'GETRENNT'; H.t2.textContent = 'DU'; }
 }
@@ -656,7 +815,7 @@ function dressSlots(a, b) {                          // put the right characters
 reset();
 await loadStage(STAGES[0][0]);
 pickChar(1, myChar);
-initPose({ button: $('camBtn'), status: $('status'), meter: $('meter'), video: $('cam'), overlay: $('overlay'), out: poseIn, hooks: { isOver, restart } });
+initPose({ button: [$('camBtn'), $('camMenu')], status: [$('status'), $('camInfo')], meter: $('meter'), video: $('cam'), overlay: $('overlay'), out: poseIn, hooks: { isOver, restart } });
 document.body.classList.add('ready');
 window.zb = { get P() { return P; }, get C() { return C; }, get props() { return props; }, get shots() { return shots; }, get mode() { return mode; }, get over() { return over; }, get steps() { return steps; } }; // for testing in the console
 
