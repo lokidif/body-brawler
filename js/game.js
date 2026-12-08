@@ -82,6 +82,9 @@ const lim = () => stageW / 2 - 1.5;
 const maxSep = () => 2 * W.halfW() - 3.4;          // both fighters always stay in the picture
 const setState = (f, s) => { f.state = s; f.t = 0; f.hitDone = false; };
 const faceFoe = (f, o) => { if (Math.abs(o.x - f.x) > 0.3) f.face = Math.sign(o.x - f.x); };
+// punches and kicks only turn round for a foe close enough to hit; walking away and swinging hits the air ahead
+const NEAR = 4.2;
+const faceNear = (f, o) => { if (Math.abs(o.x - f.x) < NEAR) faceFoe(f, o); };
 const keepNear = (f, o) => { f.x = clamp(clamp(f.x, -lim(), lim()), o.x - maxSep(), o.x + maxSep()); };
 const power = f => CHARS[f.ch].power * f.mul;
 const invuln = o => SAFE[o.state] || o.state === 'throw' || o.state === 'hack' || (o.state === 'ult' && o.t < 32);
@@ -146,7 +149,7 @@ function update(f, o, c, mul) {
     case 'throw': return throwing(f, o, c);
     case 'hack': return hacking(f, o, raw);
     case 'jump': case 'airkick': {
-      if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceFoe(f, o); }
+      if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceNear(f, o); }
       if (f.state === 'airkick') { const m = MOVES.airkick; if (f.t >= m.act[0] && f.t <= m.act[1] && !f.hitDone) strike(f, o, m); }
       f.vy -= GRAV; f.y += f.vy; f.x += f.vx; keepNear(f, o);
       if (f.y <= 0) { f.y = 0; f.vy = f.vx = 0; setState(f, 'idle'); emit({ k: 'land', x: f.x, hard: false }); }
@@ -174,16 +177,19 @@ function update(f, o, c, mul) {
   if ((c.punch || c.kick) && f.cool <= 0) {
     const low = c.duck || f.state === 'duck';
     const k = c.kick ? (low ? 'sweep' : 'kick') : (low ? 'cpunch' : 'punch');
-    faceFoe(f, o); setState(f, k); f.cool = MOVES[k].dur + 4; return;
+    faceNear(f, o); setState(f, k); f.cool = MOVES[k].dur + 4; return;
   }
   // facing follows the feet and stays put afterwards; only attacks and the block turn toward the foe
   if (c.block) { if (f.state !== 'block') setState(f, 'block'); faceFoe(f, o); return; }
   if (c.duck) { if (f.state !== 'duck') setState(f, 'duck'); return; }
-  if (go) {
-    f.face = go;
-    const x0 = f.x; f.x += go * sp; keepNear(f, o);
+  // the computer backs off the way fighters do, guard up and still facing you (c.back); people turn and walk
+  const dir = c.back ? want : go;
+  if (dir) {
+    if (c.back) faceFoe(f, o); else f.face = dir;
+    const x0 = f.x; f.x += dir * sp * (c.back ? 0.8 : 1); keepNear(f, o);
     if (Math.abs(f.x - x0) > 1e-4) {
-      if (f.state !== 'walk') setState(f, 'walk');
+      const st = dir === f.face ? 'walk' : 'back';
+      if (f.state !== st) setState(f, st);
       f.step += Math.abs(f.x - x0); return;
     }
   }
@@ -418,10 +424,10 @@ function cpu() {
     ai[toward] = true; if (Math.random() < 0.06) ai.jump = true; return;
   }
   if (dist > 3.0) { ai[toward] = true; if (Math.random() < 0.06) ai.jump = true; return; }
-  if (dist < 2.6 && Math.random() < d.throw) { ai.throw = true; if (Math.random() < 0.5) ai[away] = true; return; }
+  if (dist < 2.6 && Math.random() < d.throw) { ai.throw = true; if (Math.random() < 0.5) ai[away] = ai.back = true; return; }
   if (P.state === 'duck' && r < d.attack) { ai.duck = true; ai[Math.random() < 0.5 ? 'kick' : 'punch'] = true; return; }   // low attacks for a ducker
   if (r < d.attack) { if (dist > 2.4 || Math.random() < 0.4) ai.kick = true; else ai.punch = true; if (Math.random() < 0.15) ai.duck = true; }
-  else if (r < d.attack + 0.15) ai[away] = true;
+  else if (r < d.attack + 0.15) ai[away] = ai.back = true;
   else if (r < d.attack + 0.22) ai.duck = true;
   else ai.block = true;
 }
@@ -433,7 +439,7 @@ function dummy() {
   if (!L || gym.ok || SAFE[C.state] || SAFE[P.state]) return;
   const dist = Math.abs(P.x - C.x), toward = P.x < C.x ? 'left' : 'right', away = toward === 'left' ? 'right' : 'left';
   ai.speed = 0.6;
-  if (L.t === 'SPECIAL' && dist < 5.5) { ai[away] = true; return; }   // the special needs room, or it turns into a grab
+  if (L.t === 'SPECIAL' && dist < 5.5) { ai[away] = ai.back = true; return; }   // the special needs room, or it turns into a grab
   if ((L.foe || L.close) && dist > 2.8) { ai[toward] = true; return; }
   if (L.foe && --aiT <= 0) { aiT = 75; ai.punch = true; }
 }
