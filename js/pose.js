@@ -28,6 +28,7 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
   let punchS = 0, kickS = 0, sweepS = 0, blockS = 0, specialS = 0, templeT = 0, crossT = 0, baseHipY = null, baseLeg = 0, handsUpT = 0;
   let homeX = null, bodyX = null, lastT = 0, stillT = 0;
   const armed = { punch: true, kick: true, sweep: true, jump: true, special: true };
+  let bumpT = 0;
 
   async function makeLandmarker() {
     const vision = await import(`${VISION}/vision_bundle.mjs`);
@@ -65,7 +66,7 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
       stream.getTracks().forEach(t => t.stop()); busy = false;
       say('Das Pose-Modell ging nicht: ' + (e.message || e)); return;
     }
-    on = true; busy = false; document.body.classList.add('cam');
+    on = true; busy = false; document.body.classList.add('cam'); out.on = true;
     btns.forEach(b => { b.textContent = 'KAMERA LÄUFT'; b.disabled = true; });
     say('Kamera läuft. Ganzer Körper ins Bild, 2–3 m Abstand.');
     loop();
@@ -121,6 +122,10 @@ export function initPose({ button, status, meter, video, overlay, out, hooks }) 
     if (!duck) baseHipY = baseHipY * 0.97 + hipY * 0.03;
     const rise = (baseHipY - hipY) / sw;
 
+    // a fist held out: one arm stretched forward at chest height and kept still for a moment (the ritual before the fight)
+    const held = [[11, 15], [12, 16]].some(([s, w]) => dist(lm[s], lm[w]) / sw > 1.15 && Math.abs(lm[w].y - lm[s].y) / sw < 0.6) && spd < 0.1;
+    bumpT = held ? bumpT + 1 : 0;
+    if (bumpT === 10) out.bump = true;
     // special: both arms shoved forward at chest height together (next to the opponent the game turns it into a grab and throw)
     const both = [[11, 15], [12, 16]].every(([s, w]) => dist(lm[s], lm[w]) / sw > 1.25 && Math.abs(lm[w].y - lm[s].y) / sw < 0.7);
     specialS = specialS * 0.6 + (both && spd > 0.12 ? 0.4 : 0);

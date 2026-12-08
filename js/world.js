@@ -13,6 +13,7 @@ import { ASSETS } from './stages.js?v=2';
 import { shared as softU, softScene, SoftPass, RaysPass, beam, clearBeams, mist, bokeh, pool, petals, updateSoft } from './atmos.js?v=1';
 import { makeStall, makeSignBack, makeMast } from './stall3d.js?v=3';
 import { makePlant, makeHolo, makeBlimp, makeDrone, makeBirds } from './life.js?v=1';
+import { makeBonusCar } from './car.js?v=1';
 const VER = 'v8';                                      // bump with every published asset change
 
 const box = document.getElementById('stageBox');
@@ -510,6 +511,7 @@ export const flyWidth = v => v.P.fly.image.width * v.m.userData.upp;
 // s: { x, y, face, frame, rot, flash, zap, glitch, moving }
 const REACH = { punch: 1, kick: 1, airkick: 1, special: 1, grab: 1, cpunch: 1, sweep: 1 };
 export function showFighter(v, s) {
+  v.m.visible = v.shadow.visible = !s.hd;
   setSprite(v.m, v.P[s.frame] || v.P.idle);
   // attack pictures are wider than the body: push them forward so the body stays where it stood
   const off = REACH[s.frame] ? s.face * (v.m.userData.w - v.P.idle.image.width * v.m.userData.upp) * 0.4 : 0;
@@ -749,7 +751,7 @@ export async function setStage(key) {
       scene.remove(stage.g); softScene.remove(stage.soft);
       for (const grp of [stage.g, stage.soft]) grp.traverse(o => { o.geometry?.dispose(); if (o.material?.map?.isCanvasTexture) o.material.map.dispose(); o.material?.dispose?.(); });
     }
-    stage = S; scene.add(S.g); softScene.add(S.soft); dripLines = S.drips; pieces.length = 0;
+    stage = S; scene.add(S.g); softScene.add(S.soft); dripLines = S.drips; pieces.length = 0; car = null;
     scene.fog.color.set(S.C.fog); scene.background = new THREE.Color(S.C.sky);
     rays.lights = S.C.rays || []; rain.visible = !S.C.weather;
     blackout = 0; camera.position.x = camPiv = 0;
@@ -843,6 +845,42 @@ function updatePieces(dt) {
   }
 }
 
+// ---------- the bonus car: parked behind the fight line, taken apart piece by piece ----------
+// st: null, or { x, n: { part: 0..3 }, dead }; parts with n 3 fly off (glass shatters), the body at 3 is a wreck
+let car = null;
+function shed(m, dir, hard = 1) {                    // a part comes off: keep its place in the world, let it fly and tumble
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(); m.getWorldPosition(p); m.getWorldQuaternion(q);
+  m.parent.remove(m); m.position.copy(p); m.quaternion.copy(q); scene.add(m);
+  const r = Math.max(0.15, (m.geometry?.boundingSphere || (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere)).radius * 0.5);
+  m.material.userData.n = (m.material.userData.n || 0) + 1;
+  pieces.push({ m, r, life: rnd(2.6, 4), v: new THREE.Vector3(dir * rnd(3, 7) * hard, rnd(5, 9) * hard, rnd(1.5, 3.5)), spin: new THREE.Vector3(rnd(-6, 6), rnd(-6, 6), rnd(-8, 8)) });
+}
+export function showCar(st) {
+  if (!st) { if (car) { stage.g.remove(car.g); car = null; } return; }
+  if (!car) { car = makeBonusCar(); car.g.position.set(st.x, 0, -1.8); stage.g.add(car.g); car.applied = {}; car.deadT = 0; }
+  for (const id in st.n) {
+    const n = st.n[id], was = car.applied[id] || 0;
+    if (n === was) continue;
+    car.applied[id] = n;
+    const m = car.parts[id]; if (!m) continue;
+    const dir = st.dir?.[id] || 1;
+    if (n >= 3 && id !== 'body') {
+      const wp = new THREE.Vector3(); m.getWorldPosition(wp);
+      if (id.startsWith('glass')) { sparks(wp, dir, 36, GLASS, 9); m.visible = false; }
+      else if (id.startsWith('pod')) { [...m.children].forEach(c => shed(c, dir, 0.8)); car.g.remove(m); car.state(id, 3, dir); }
+      else { (m.userData.extra || []).forEach(e => shed(e, dir, 0.6)); shed(m, dir); sparks(wp, dir, 20, GUARD, 8); }
+      if (id.startsWith('light')) sparks(wp, dir, 16, ELECTRIC, 8);
+    } else car.state(id, n, dir);
+    if (id === 'body' && n >= 3) {                   // the wreck: everything still on it jumps, smoke and fire follow
+      for (const k of ['glassF', 'glassS', 'glassB', 'doorF', 'doorB', 'hood', 'trunk', 'lightF', 'lightB']) if ((car.applied[k] || 0) < 3 && car.parts[k].parent) { car.applied[k] = 3; if (k.startsWith('glass')) car.parts[k].visible = false; else shed(car.parts[k], Math.random() > 0.5 ? 1 : -1, 1.3); }
+      for (const k of ['stripe', 'stripe2', 'handle', 'sign', 'antenna']) if (car.extras[k].parent) shed(car.extras[k], 1, 0.7);
+      addShake(0.5); embers(new THREE.Vector3(st.x, 1.6, -1.2), 40, HOT); car.dead = true;
+    }
+  }
+  if (car.dead) embers(new THREE.Vector3(st.x + rnd(-2.8, 2.8), rnd(1.4, 2.4), -1.2), 2, HOT);
+}
+export function carHit(x, y, dir, glass) { sparks(new THREE.Vector3(x, y, -0.6), dir, glass ? 20 : 12, glass ? GLASS : GUARD, 8); addShake(0.1); }
+
 // ---------- hit effects the rules ask for ----------
 const addShake = a => { if (!still) shake = Math.max(shake, a); };
 export const fx = {
@@ -857,6 +895,7 @@ export const fx = {
   fire(x, y, dir, by, big) { sparks(new THREE.Vector3(x, y, 0.3), dir, big ? 40 : 12, PAL[by] || HOT, big ? 12 : 7); addShake(big ? 0.3 : 0.06); },
   clash(x, y) { sparks(new THREE.Vector3(x, y, 0.3), 0, 40, ELECTRIC, 11); embers(new THREE.Vector3(x, y, 0.3), 12, HOT); addShake(0.2); },
   grab(x, y) { sparks(new THREE.Vector3(x, y, 0.3), 0, 6, GUARD, 4); },
+  bump(x, y) { sparks(new THREE.Vector3(x, y, 0.3), 0, 18, GUARD, 7); embers(new THREE.Vector3(x, y, 0.3), 6, CYAN); addShake(0.08); },
   // ultimate: the city dims, the bloom swells, sparks rise around the fighter
   ult(x, by) { ultDim = 1.1; for (let i = 0; i < 5; i++) embers(new THREE.Vector3(x + rnd(-1, 1), rnd(0.5, 3), 0.3), 8, PAL[by] || HOT); addShake(0.35); },
   hack(x, y, by) { sparks(new THREE.Vector3(x, y, 0.3), 0, 30, CYAN, 8); },
@@ -864,32 +903,91 @@ export const fx = {
 
 // ---------- projectiles: glowing shapes in the lit scene (so they bloom), each fighter its own ----------
 let ultDim = 0;
+// every fighter's shot is a little group of glowing shapes with its own motion: trails, rings, steam, lightning.
+// Local +x is the flight direction (the group is mirrored for shots flying left); anim(t, i) moves the parts.
+const basicM = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, fog: false, ...o });
+const addM = (c, op = 1) => basicM(c, { transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false });
+const plane = (w, h, m, x = 0, y = 0) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); q.position.set(x, y, 0); return q; };
+const disc = (r, m, x = 0, y = 0, n = 12) => { const q = new THREE.Mesh(new THREE.CircleGeometry(r, n), m); q.position.set(x, y, 0); return q; };
+const ring = (r0, r1, m, n = 18, len = Math.PI * 2) => new THREE.Mesh(new THREE.RingGeometry(r0, r1, n, 1, 0, len), m);
+function bolt(n, c) {                                  // a zigzag of light between two points, redrawn by zig()
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: c, fog: false, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending }));
+  l.frustumCulled = false; l.userData.n = n; return l;
+}
+function zig(l, x0, y0, x1, y1, amp) {
+  const a = l.geometry.attributes.position, n = l.userData.n;
+  for (let i = 0; i < n; i++) { const k = i / (n - 1), j = i && i < n - 1 ? (Math.random() - 0.5) * amp : 0; a.setXYZ(i, x0 + (x1 - x0) * k + j * 0.5, y0 + (y1 - y0) * k + j, 0.02); }
+  a.needsUpdate = true;
+}
+// a dark disc behind a shot, so its shape stands out of its own bloom
+const backing = r => { const q = disc(r, basicM(0x05070c), 0, 0, 14); q.position.z = -0.03; return q; };
 const SHOT_LOOK = {
-  nova:   () => new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), new THREE.MeshBasicMaterial({ color: C(0.7, 2.6, 2.8), fog: false })),  // data shard
-  hollis: () => new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.09), new THREE.MeshBasicMaterial({ color: C(3.2, 1.4, 0.35), fog: false })), // crossbow bolt
-  rix:    () => new THREE.Mesh(new THREE.CircleGeometry(0.34, 10), new THREE.MeshBasicMaterial({ color: C(2.8, 2.3, 1.5), fog: false })),  // chrome-fist shockwave
-  luxe:   () => new THREE.Mesh(new THREE.RingGeometry(0.32, 0.5, 18), new THREE.MeshBasicMaterial({ color: C(2.8, 0.5, 2.4), fog: false, side: THREE.DoubleSide })), // sonic ring
-  kruemel:() => new THREE.Mesh(new THREE.CircleGeometry(0.42, 14), new THREE.MeshBasicMaterial({ color: C(1.7, 2.2, 2.3), fog: false })),   // a spinning robot vacuum
-  oma:    () => new THREE.Mesh(new THREE.CircleGeometry(0.26, 8), new THREE.MeshBasicMaterial({ color: C(2.7, 2.2, 1.5), fog: false })),    // scalding dumpling
-  kanal:  () => new THREE.Mesh(new THREE.PlaneGeometry(0.3, 1.7), new THREE.MeshBasicMaterial({ color: C(0.8, 2.7, 0.9), fog: false })),    // a wall of TV static
-  regent: () => new THREE.Mesh(new THREE.CircleGeometry(0.4, 14), new THREE.MeshBasicMaterial({ color: C(3.3, 2.5, 0.6), fog: false })),    // golden energy blast
+  nova: () => {                                        // a data shard: a spinning square with three fading squares behind, glitching
+    const g = new THREE.Group(), core = plane(0.55, 0.55, basicM(C(0.17, 0.63, 0.68))), tr = [0.36, 0.26, 0.18].map((w, i) => plane(w, w, addM(C(0.18, 0.83, 0.95), 0.6 - i * 0.15), -0.45 - i * 0.42));
+    g.add(backing(0.42), core, ...tr);
+    g.userData.anim = (t, i) => { core.rotation.z = Math.PI / 4 + t * 8; tr.forEach((q, j) => { q.rotation.z = -t * 6 + j; q.position.y = Math.random() > 0.9 ? (Math.random() - 0.5) * 0.3 : 0; }); core.position.y = Math.random() > 0.94 ? (Math.random() - 0.5) * 0.25 : 0; };
+    return g;
+  },
+  hollis: () => {                                      // a crossbow bolt with a burning tip and a flickering flame trail
+    const g = new THREE.Group(), shaft = plane(1.3, 0.09, basicM(C(0.68, 0.30, 0.07))), tip = plane(0.22, 0.22, basicM(C(1.60, 1.20, 0.64)), 0.7);
+    const flame = plane(0.9, 0.18, addM(C(0.95, 0.36, 0.08), 0.8), -0.95), flame2 = plane(0.5, 0.1, addM(C(0.95, 0.63, 0.19), 0.9), -0.75);
+    g.add(flame, flame2, shaft, tip); tip.rotation.z = Math.PI / 4;
+    g.userData.anim = t => { flame.scale.set(0.7 + Math.random() * 0.6, 0.6 + Math.random() * 0.8, 1); flame2.scale.y = 0.5 + Math.random(); tip.scale.setScalar(0.8 + 0.3 * Math.sin(t * 40)); };
+    return g;
+  },
+  rix: () => {                                         // a chrome-fist shockwave: a pulsing ring with lightning crawling round it
+    const g = new THREE.Group(), core = disc(0.3, addM(C(0.95, 0.78, 0.51), 0.9)), rg = ring(0.38, 0.5, basicM(C(0.68, 0.52, 0.31))), arc = ring(0.56, 0.62, addM(C(0.95, 0.82, 0.57), 0.8), 18, Math.PI * 0.9);
+    const b1 = bolt(7, C(0.68, 0.63, 0.45)), b2 = bolt(7, C(0.68, 0.63, 0.45)); g.add(backing(0.5), core, rg, arc, b1, b2);
+    g.userData.anim = t => { const k = 0.85 + 0.2 * Math.sin(t * 24); rg.scale.setScalar(k); arc.rotation.z = -t * 14; if (Math.random() < 0.5) { zig(b1, -0.2, 0.55, 0.6, -0.4, 0.35); zig(b2, 0.1, -0.6, -0.65, 0.3, 0.35); } b1.visible = b2.visible = Math.random() > 0.25; };
+    return g;
+  },
+  luxe: () => {                                        // a sonic ring: two magenta rings beating against each other, a soft heart
+    const g = new THREE.Group(), r1 = ring(0.32, 0.46, basicM(C(0.68, 0.12, 0.58), { side: THREE.DoubleSide })), r2 = ring(0.54, 0.62, addM(C(0.80, 0.22, 0.95), 0.7)), heart = disc(0.26, addM(C(0.95, 0.32, 0.87), 0.3));
+    g.add(backing(0.5), heart, r1, r2);
+    g.userData.anim = (t, i) => { r1.scale.setScalar(1 + 0.25 * Math.sin(t * 30 + i)); r2.scale.setScalar(1 - 0.18 * Math.sin(t * 30 + i)); r2.scale.y *= 0.8; heart.scale.setScalar(1 + 0.3 * Math.sin(t * 15)); };
+    return g;
+  },
+  kruemel: () => {                                     // a robot vacuum flung on its edge: a spinning disc, its brushes whirring round it
+    const g = new THREE.Group(), body = disc(0.42, basicM(C(0.51, 0.65, 0.68)), 0, 0, 14), rim = ring(0.36, 0.44, basicM(C(0.41, 0.53, 0.68))), eye = disc(0.1, basicM(C(0.30, 1.50, 1.60)), 0.18, 0, 8);
+    const brush = ring(0.48, 0.56, addM(C(0.76, 0.88, 0.95), 0.7), 12, Math.PI * 0.6), brush2 = brush.clone(); brush2.rotation.z = Math.PI; g.add(backing(0.46), body, rim, eye, brush, brush2);
+    g.userData.anim = (t, i) => { const sq = 0.34 + 0.1 * Math.sin(t * 26 + i); body.scale.y = rim.scale.y = eye.scale.y = sq; eye.position.x = 0.18 * Math.cos(t * 26 + i); brush.rotation.z = t * 25; brush2.rotation.z = t * 25 + Math.PI; brush.scale.y = brush2.scale.y = sq * 1.5; };
+    return g;
+  },
+  oma: () => {                                         // a scalding dumpling: golden, a dark fold, steam curling off it
+    const g = new THREE.Group(), ball = disc(0.26, basicM(C(0.68, 0.55, 0.38)), 0, 0, 10), fold = disc(0.14, basicM(C(0.68, 0.43, 0.22)), -0.06, 0.04, 8);
+    const steam = [0, 1, 2].map(j => disc(0.09 - j * 0.02, addM(C(0.95, 0.95, 0.95), 0.5), -0.1 - j * 0.12, 0.3 + j * 0.16, 8)); g.add(backing(0.3), ball, fold, ...steam);
+    g.userData.anim = (t, i) => { ball.rotation.z = fold.rotation.z = -t * 9; steam.forEach((q, j) => { const k = (t * 1.6 + j * 0.33) % 1; q.position.set(-0.1 - k * 0.5 + 0.08 * Math.sin(t * 12 + j), 0.22 + k * 0.55, 0); q.material.opacity = 0.55 * (1 - k); }); };
+    return g;
+  },
+  kanal: () => {                                       // a wall of TV static: a tall band of green noise with scan bars sliding through
+    const g = new THREE.Group(), wall = plane(0.3, 1.7, basicM(C(0.20, 0.68, 0.23))), bars = [0, 1, 2].map(() => plane(0.5, 0.05, addM(C(0.71, 0.95, 0.77), 0.9))), ghost = plane(0.4, 1.5, addM(C(0.24, 0.95, 0.30), 0.3), -0.3);
+    g.add(ghost, wall, ...bars);
+    g.userData.anim = (t, i) => { wall.scale.x = 0.6 + Math.random() * 0.8; wall.material.color.setRGB(0.6 + Math.random(), 2.2 + Math.random() * 0.6, 0.7 + Math.random()); bars.forEach((b, j) => { b.position.y = ((t * (0.9 + j * 0.4) + j * 0.33) % 1 - 0.5) * 1.6; b.scale.x = 0.6 + Math.random() * 0.8; }); ghost.position.x = -0.3 - Math.random() * 0.2; ghost.visible = Math.random() > 0.3; };
+    return g;
+  },
+  regent: () => {                                      // a golden energy blast: a white-hot core in a halo, lightning snapping off it, a streak behind
+    const g = new THREE.Group(), core = disc(0.3, basicM(C(1.60, 1.44, 0.88)), 0, 0, 14), halo = disc(0.62, addM(C(0.95, 0.72, 0.17), 0.45), 0, 0, 16), streak = plane(1.5, 0.25, addM(C(0.95, 0.70, 0.19), 0.6), -0.95);
+    const b1 = bolt(6, C(0.68, 0.61, 0.31)), b2 = bolt(6, C(0.68, 0.61, 0.31)); g.add(backing(0.5), streak, halo, core, b1, b2);
+    g.userData.anim = (t, i) => { halo.scale.setScalar(1 + 0.15 * Math.sin(t * 40 + i)); core.scale.setScalar(0.9 + 0.1 * Math.sin(t * 50)); streak.scale.y = 0.6 + Math.random() * 0.7; if (Math.random() < 0.6) { zig(b1, 0.1, 0.1, 0.4 + Math.random() * 0.5, 0.5 + Math.random() * 0.4, 0.4); zig(b2, -0.1, -0.1, -0.3 - Math.random() * 0.5, -0.5 - Math.random() * 0.4, 0.4); } b1.visible = Math.random() > 0.4; b2.visible = Math.random() > 0.4; };
+    return g;
+  },
 };
 const shotPool = [];
 let shotList = [];
+const disposeAll = o => o.traverse(q => { q.geometry?.dispose(); q.material?.dispose?.(); });
 // list: [{ x, y, ch, big, d }] as the rules hold them; d is the flight direction
 export function showShots(list) {
   shotList = list;
   list.forEach((s, i) => {
     let p = shotPool[i];
     if (!p || p.ch !== s.ch) {
-      if (p) { scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); }
+      if (p) { scene.remove(p.m); disposeAll(p.m); }
       p = shotPool[i] = { ch: s.ch, m: (SHOT_LOOK[s.ch] || SHOT_LOOK.nova)() }; scene.add(p.m);
     }
-    const k = s.big ? 2.6 : 1, wob = s.ch === 'luxe' ? 1 + 0.25 * Math.sin(time * 30 + i) : s.ch === 'regent' ? 1 + 0.12 * Math.sin(time * 40 + i) : 1;
-    p.m.visible = true; p.m.position.set(s.x, s.y, 0.2); p.m.scale.set(k * wob * (s.d || 1), k * wob, 1);
-    if (s.ch === 'kruemel') p.m.scale.y = k * (0.34 + 0.1 * Math.sin(time * 26 + i));          // a disc spinning on its edge
-    if (s.ch === 'kanal') { p.m.scale.x = k * (0.6 + Math.random() * 0.8); p.m.material.color.setRGB(0.6 + Math.random(), 2.2 + Math.random() * 0.6, 0.7 + Math.random()); }
-    p.m.rotation.z = s.ch === 'nova' ? Math.PI / 4 + time * 8 : 0;
+    const k = s.big ? 2.6 : 1;
+    p.m.visible = true; p.m.position.set(s.x, s.y, 0.2); p.m.scale.set(k * (s.d || 1), k, 1);
+    p.m.userData.anim?.(time, i);
   });
   for (let i = list.length; i < shotPool.length; i++) shotPool[i].m.visible = false;
 }
@@ -906,6 +1004,7 @@ export function frame(dt, camX) {
     for (const st of stage.stalls) st.update(dt, time, wind);
     const fx = views.map(v => v.m.position.x);
     for (const l of stage.life) l.update(dt, time, camera.position.x, stage.W, wind, fx);
+    if (car) car.update(dt, time);
     stage.vents.forEach(v => updateSteam(v, dt, 0.35));
     if (stage.train) {
       const t = stage.train; t.t -= dt;

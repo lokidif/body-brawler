@@ -281,6 +281,8 @@ export function sfx(kind, o = {}) {
     case 'ko': tone(b, 'p50', 660, t, 0.9, 0.16, { f1: 55, slide: 0.9 }); tone(b, 'sine', 70, t, 0.6, 0.6, { f1: 30 }); hiss(b, t, 0.7, 0.4, { type: 'lowpass', f0: 2500, f1: 100 }); break;
     case 'time': [88, 84, 81].forEach((m, i) => tone(b, 'triangle', hz(m), t + i * 0.14, 0.12, 0.3)); break;
     case 'move': tone(b, 'p25', 880, t, 0.03, 0.1); break;
+    case 'glass': hiss(b, t, 0.3, 0.5, { type: 'highpass', f0: 5000 }); [3200, 4100, 5200, 2700].forEach((f, i) => tone(b, 'p12', f, t + i * 0.02, 0.1, 0.1, { f1: f * 0.8 })); break;
+    case 'bump': tone(b, 'p50', 520, t, 0.05, 0.25, { f1: 380 }); tone(b, 'triangle', 1560, t + 0.02, 0.12, 0.2, { f1: 1200 }); hiss(b, t, 0.05, 0.25, { type: 'highpass', f0: 3500 }); break;
     case 'pick': tone(b, 'p25', 660, t, 0.05, 0.12); tone(b, 'p25', 990, t + 0.06, 0.08, 0.12); break;
   }
 }

@@ -184,17 +184,17 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
   #pad .act{grid-template-columns:repeat(2,56px);grid-auto-rows:36px;gap:4px}
 }
 /* ---------- after the match: what next ---------- */
-#post{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.1cqw;text-align:center;padding:2cqw;
+#post,#pause{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.1cqw;text-align:center;padding:2cqw;
   background:radial-gradient(ellipse at 50% 50%,rgba(7,9,13,.86),rgba(7,9,13,.5) 75%);animation:postIn .35s ease-out}
-#post[hidden]{display:none}
-#post .res{margin:0;font:700 clamp(12px,1.6cqw,20px) var(--px);letter-spacing:.24em;color:var(--teal)}
+#post[hidden],#pause[hidden]{display:none}
+#post .res,#pause .res{margin:0;font:700 clamp(12px,1.6cqw,20px) var(--px);letter-spacing:.24em;color:var(--teal)}
 #post .res.lose{color:var(--red)}
 #post h2{margin:0 0 1.2cqw;font:700 clamp(22px,4.6cqw,60px)/1 var(--disp);color:#fff;text-shadow:.3cqw .3cqw 0 var(--red),0 0 2.4cqw rgba(255,61,90,.55)}
-#post .col{display:flex;flex-direction:column;gap:.9cqw;width:min(70%,24em)}
+#post .col,#pause .col{display:flex;flex-direction:column;gap:.9cqw;width:min(70%,24em)}
 #post button{position:relative;overflow:hidden}
 #post button.sel{outline:3px solid var(--teal);outline-offset:2px;box-shadow:0 0 1.6cqw rgba(54,226,207,.5)}
 #post button i{position:absolute;left:0;bottom:0;height:max(3px,.35cqw);width:calc(var(--k,0) * 100%);background:var(--teal)}
-#post .hint{margin:.4cqw 0 0;font:clamp(9px,1.05cqw,13px)/1.5 var(--px);color:#8ffcf0}
+#post .hint,#pause .hint{margin:.4cqw 0 0;font:clamp(9px,1.05cqw,13px)/1.5 var(--px);color:#8ffcf0}
 #stageBox.post #msg,#stageBox.post #sub,#stageBox.post #hint,#stageBox.post #call{visibility:hidden}
 @keyframes postIn{from{opacity:0;transform:scale(1.04)}}
 @media (prefers-reduced-motion:reduce){#msg.pop{animation:none}#post{animation:none}}
@@ -242,9 +242,10 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
           <button type="button" class="ch" data-p2="regent" aria-pressed="false"><img src="assets/zb/pt_regent.jpg" alt="">REGENT</button>
         </div></div>
       </div>
-      <p class="lbl">Erst üben, dann gegen den Computer</p>
+      <p class="lbl">Erst üben, dann das Auto zerlegen, dann gegen den Computer</p>
       <div class="row">
         <button type="button" class="gym" id="gymBtn">GYM</button>
+        <button type="button" class="ghost" id="bonusBtn">BONUS: AUTO</button>
         <button type="button" data-d="easy">LEICHT</button>
         <button type="button" data-d="normal">MITTEL</button>
         <button type="button" data-d="hard">SCHWER</button>
@@ -259,6 +260,11 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
       <p id="camInfo" aria-live="polite"></p>
       <p id="netInfo" aria-live="polite"></p>
       <p id="link"></p>
+    </div>
+    <div id="pause" hidden>
+      <p class="res">PAUSE</p>
+      <div class="col"><button type="button" id="pauseGo">WEITER</button><button type="button" class="ghost" id="pauseMenu">MENÜ</button></div>
+      <p class="hint">ESC · ENTER · START</p>
     </div>
     <div id="post" hidden>
       <p class="res" id="postRes"></p>
@@ -299,21 +305,24 @@ kbd{font:11px var(--px);padding:1px 4px;border:1px solid var(--line);border-radi
         <dt>Werfen</dt><dd>dasselbe in der Nähe des Gegners: packen und werfen, zur Seite lehnen gibt die Richtung</dd>
         <dt>Hack</dt><dd>Finger an die Schläfe halten, dann mit der anderen Hand nach links, oben oder rechts zeigen</dd>
         <dt>Ultimate</dt><dd>Arme über dem Kopf kreuzen, wenn die RAM-Leiste voll ist</dd>
+        <dt>Faustgruß</dt><dd>vor dem Kampf und danach: die Faust ausstrecken und kurz halten; ohne Kamera passiert es von selbst</dd>
         <dt>Nach dem Match</dt><dd>beide Hände über den Kopf halten: nochmal</dd>
       </dl>
       <p style="margin:6px 0 0">Ganzer Körper im Bild, 2–3 m Abstand.</p>
       <h2>TASTATUR</h2>
-      <p style="margin:0"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> laufen · <kbd>J</kbd> Schlag · <kbd>K</kbd> Tritt · <kbd>L</kbd> Block · <kbd>S</kbd>/<kbd>↓</kbd> Ducken (dabei <kbd>J</kbd>/<kbd>K</kbd>: Tiefschlag/Feger) · <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Leertaste</kbd> Sprung · <kbd>U</kbd> Special · <kbd>I</kbd> Werfen · <kbd>H</kbd> Hack, dann <kbd>A</kbd>/<kbd>W</kbd>/<kbd>D</kbd> wählen · <kbd>O</kbd> Ultimate · <kbd>Enter</kbd> Auswahl nach dem Match · <kbd>Esc</kbd> Menü · <kbd>M</kbd> Ton an/aus · <kbd>F</kbd> Vollbild</p>
+      <p style="margin:0"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> laufen · <kbd>J</kbd> Schlag · <kbd>K</kbd> Tritt · <kbd>L</kbd> Block · <kbd>S</kbd>/<kbd>↓</kbd> Ducken (dabei <kbd>J</kbd>/<kbd>K</kbd>: Tiefschlag/Feger) · <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Leertaste</kbd> Sprung · <kbd>U</kbd> Special · <kbd>I</kbd> Werfen · <kbd>H</kbd> Hack, dann <kbd>A</kbd>/<kbd>W</kbd>/<kbd>D</kbd> wählen · <kbd>O</kbd> Ultimate · <kbd>Enter</kbd> Auswahl nach dem Match · <kbd>Esc</kbd> Pause · <kbd>M</kbd> Ton an/aus · <kbd>F</kbd> Vollbild</p>
       <h2>CONTROLLER</h2>
-      <p style="margin:0">Stick oder Steuerkreuz laufen, oben springen, unten ducken (dabei X/A: Tiefschlag/Feger) · X Schlag · A Tritt · B Special · Y/LB Werfen · RB Block · LT Hack, Stick wählt · RT Ultimate · nach dem Match: Steuerkreuz und A</p>
+      <p style="margin:0">Stick oder Steuerkreuz laufen, oben springen, unten ducken (dabei X/A: Tiefschlag/Feger) · X Schlag · A Tritt · B Special · Y/LB Werfen · RB Block · LT Hack, Stick wählt · RT Ultimate · Start Pause · nach dem Match: Steuerkreuz und A</p>
       <h2>RAM</h2>
       <p style="margin:0">Die sechs Zellen unter dem Lebensbalken laden sich durch Treffer, Blocks und kaputte Objekte. Ein Hack kostet 3 Zellen (Nova und Kanal-9 nur 2), die Ultimate alle 6. Hacks halten bei Hollis halb so lange, bei Luxe und Krümel länger.</p>
       <p style="margin:8px 0 0">Tipp: Wirf oder tritt den Gegner in Kisten, Stromkästen und Getränkeautomaten.</p>
+      <h2>BONUS: AUTO</h2>
+      <p style="margin:0">Nach dem Gym und nach jedem zweiten Sieg gegen den Computer steht ein Hover-Taxi hinter dir: Scheiben, Platten, Nase, Heck, Lichter und Düsen abreißen (geduckt treten trifft die Düsen), dann die Karosserie. Die RAM-Leiste füllt sich von selbst, also üb die Specials.</p>
     </div>
   </aside>
   <button type="button" id="sideBtn" aria-expanded="true" aria-controls="side" title="Hilfe ein- und ausklappen">?</button>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="js/game.js?v=22"></script>
+<script type="module" src="js/game.js?v=23"></script>
 </body>
 </html>

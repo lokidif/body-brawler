@@ -1,9 +1,9 @@
 // Zoombrawl rules: two of eight fighters, player 1 against the computer or a friend online.
 // Fixed 60 Hz steps in world units (2 units = 1 m). world.js draws, this file decides.
 // Online is host-authoritative: the host simulates and sends snapshots, the guest only sends input and draws.
-import * as W from './world.js?v=13';
-import { initPose } from './pose.js?v=8';
-import * as S from './sound.js?v=1';
+import * as W from './world.js?v=14';
+import { initPose } from './pose.js?v=9';
+import * as S from './sound.js?v=2';
 
 const $ = id => document.getElementById(id);
 const FH = W.FH, STEP = 1000 / 60;
@@ -82,8 +82,10 @@ function reset(full = true) {
   const ram = full ? [0, 0] : [P.ram, C.ram];
   P = fighter(0, myChar, -3.5, 1, 1); C = fighter(1, c2, 3.5, -1, mode === 'cpu' ? DIFF[diffKey].dmg : mode === 'gym' ? 0.4 : 1);
   P.ram = ram[0]; C.ram = ram[1];
+  if (mode === 'bonus') { P.x = -5.5; C.x = 60; C.hidden = true; }   // alone with the car; the other slot waits out of sight
   if (full) { wins = [0, 0]; round = 1; props.forEach(p => (p.hits = 0)); W.setProps(props.map(() => 0)); }
-  timer = 99; msg = mode === 'gym' ? 'GYM' : 'RUNDE ' + round; sub = ''; msgT = 100; over = false; matchDone = false; overT = 0; winner = null; stop = 0; slow = 0; shots.length = 0;
+  timer = mode === 'bonus' ? 60 : 99; msg = mode === 'gym' ? 'GYM' : mode === 'bonus' ? 'AUTO ZERLEGEN!' : 'RUNDE ' + round; sub = ''; msgT = 100; over = false; matchDone = false; overT = 0; winner = null; stop = 0; slow = 0; shots.length = 0;
+  rite = null; riteDone = false; if (full && mode !== 'gym' && mode !== 'menu' && mode !== 'bonus') { startRite(false); msg = ''; msgT = 0; }
   ai = {}; aiT = 0; for (const k of SHOTS) pend[k] = false;
   gym = mode === 'gym' ? { i: 0, t: 0, ok: 0, moved: 0, px: P.x, duckT: 0, blocked: false, dodged: false, hacked: false, cur: -1, curT: 0, pre: -1, sel: -1, selT: 0 } : null;
   W.snapCamera(0); dressSlots(P.ch, C.ch);
@@ -93,9 +95,7 @@ const maxSep = () => 2 * W.halfW() - 3.4;          // both fighters always stay 
 const setState = (f, s) => { f.state = s; f.t = 0; f.hitDone = false; };
 const faceFoe = (f, o) => { if (Math.abs(o.x - f.x) > 0.3) f.face = Math.sign(o.x - f.x); };
 // punches and kicks only turn round for a foe close enough to hit; walking away and swinging hits the air ahead
-const NEAR = 4.2;
-const faceNear = (f, o) => { if (Math.abs(o.x - f.x) < NEAR) faceFoe(f, o); };
-const keepNear = (f, o) => { f.x = clamp(clamp(f.x, -lim(), lim()), o.x - maxSep(), o.x + maxSep()); };
+const keepNear = (f, o) => { f.x = mode === 'bonus' ? clamp(f.x, -lim(), lim()) : clamp(clamp(f.x, -lim(), lim()), o.x - maxSep(), o.x + maxSep()); };
 const power = f => CHARS[f.ch].power * f.mul;
 const invuln = o => SAFE[o.state] || o.state === 'throw' || o.state === 'hack' || (o.state === 'ult' && o.t < 32);
 const GRAB = 3.4;                                    // grab reach; the grabber lunges the rest of the way
@@ -123,6 +123,8 @@ function play(e) {                                  // runs on the host and, fro
   else if (e.k === 'ult') { W.fx.ult(e.x, e.by); S.sfx('ult'); }
   else if (e.k === 'hack') { W.fx.hack(e.x, e.y, e.by); S.sfx('hack'); }
   else if (e.k === 'swing' || e.k === 'jump') S.sfx(e.k, e);
+  else if (e.k === 'bump') { W.fx.bump(e.x, e.y); S.sfx('bump'); }
+  else if (e.k === 'car') { W.carHit(e.x, e.y, e.dir, e.glass); S.sfx(e.glass ? 'glass' : e.id ? 'prop' : 'hit', { broke: e.n >= 3, heavy: e.n >= 3 }); }
   else if (e.k === 'call') { showCall(e.text, e.slot); if (e.text === 'RAM VOLL') S.sfx('ramfull'); else if (e.text === 'ZU WENIG RAM') S.sfx('noram'); }
 }
 
@@ -160,7 +162,7 @@ function update(f, o, c, mul) {
     case 'throw': return throwing(f, o, c);
     case 'hack': return hacking(f, o, raw);
     case 'jump': case 'airkick': {
-      if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceNear(f, o); emit({ k: 'swing', heavy: true }); }
+      if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceFoe(f, o); emit({ k: 'swing', heavy: true }); }
       if (f.state === 'airkick') { const m = MOVES.airkick; if (f.t >= m.act[0] && f.t <= m.act[1] && !f.hitDone) strike(f, o, m); }
       f.vy -= GRAV; f.y += f.vy; f.x += f.vx; keepNear(f, o);
       if (f.y <= 0) { f.y = 0; f.vy = f.vx = 0; setState(f, 'idle'); emit({ k: 'land', x: f.x, hard: false }); }
@@ -175,7 +177,7 @@ function update(f, o, c, mul) {
   if (c.ult && f.ram >= RAM) {
     setState(f, 'ult'); f.ram = 0; faceFoe(f, o); emit({ k: 'ult', x: f.x, by: f.ch }); call(f, 'ULTIMATE'); return;
   }
-  if (c.hack && f.ram >= CHARS[f.ch].hack) {         // the world stops while the hacker picks a hack
+  if (c.hack && mode !== 'bonus' && f.ram >= CHARS[f.ch].hack) {         // the world stops while the hacker picks a hack
     setState(f, 'hack'); f.hk = { left: !raw.left, up: !raw.up, right: !raw.right };
     emit({ k: 'hack', x: f.x, y: FH * 0.9, by: f.ch }); return;
   }
@@ -188,7 +190,7 @@ function update(f, o, c, mul) {
   if ((c.punch || c.kick) && f.cool <= 0) {
     const low = c.duck || f.state === 'duck';
     const k = c.kick ? (low ? 'sweep' : 'kick') : (low ? 'cpunch' : 'punch');
-    faceNear(f, o); setState(f, k); f.cool = MOVES[k].dur + 4; emit({ k: 'swing', heavy: !!c.kick }); return;
+    faceFoe(f, o); setState(f, k); f.cool = MOVES[k].dur + 4; emit({ k: 'swing', heavy: !!c.kick }); return;
   }
   // facing follows the feet and stays put afterwards; only attacks and the block turn toward the foe
   if (c.block) { if (f.state !== 'block') setState(f, 'block'); faceFoe(f, o); return; }
@@ -208,6 +210,7 @@ function update(f, o, c, mul) {
 }
 
 function strike(f, o, m) {
+  if (mode === 'bonus') { carStrike(f, m); return; }
   const dx = (o.x - f.x) * f.face;
   if (dx < -0.3 || dx > m.reach || Math.abs(o.y - f.y) > (m.dy ?? 1.9) || invuln(o)) return;
   if (m.high && o.state === 'duck') { if (gym && o === P) gym.dodged = true; return; }
@@ -239,6 +242,11 @@ function updateShots() {
   for (const s of shots) {
     if (s.dead) continue;
     s.x += s.vx; s.life--;
+    if (mode === 'bonus') {                         // in the bonus a shot hits the car and nothing else
+      if (carTest(s.x, s.y)) { s.dead = true; carDamage(s.x, s.y, Math.sign(s.vx), s.big ? 4 : 2); }
+      else if (s.life <= 0 || Math.abs(s.x) > stageW / 2 + 4) s.dead = true;
+      continue;
+    }
     const tgt = s.o === 0 ? C : P, own = s.o === 0 ? P : C;
     const q = shots.find(q => q !== s && !q.dead && q.o !== s.o && Math.abs(q.x - s.x) < 0.9);
     if (q) {                                          // two shots meet: they cancel, an ultimate eats a normal one
@@ -278,23 +286,104 @@ function tryGrab(f, o, c) {
   setState(f, 'throw'); f.face = -f.tdir;
   emit({ k: 'grab', x: (f.x + o.x) / 2, y: FH * 0.6 });
 }
+// grab (the other one squirms at the side), then up over the head and across, turning over, and the slam
 function throwing(f, o, c) {
-  const T = 12;
-  if (f.t <= T) {
-    if (f.t < 8 && c.left !== c.right) { f.tdir = c.left ? -1 : 1; f.face = -f.tdir; }
-    const k = f.t / T, x0 = f.x + f.side * 1.1, x1 = f.x + f.tdir * 0.7;
-    o.x = x0 + (x1 - x0) * ease(k); o.y = FH * 0.6 * Math.sin(Math.PI * Math.min(1, k * 0.95));
-    o.rot = f.tdir * k * 1.2; o.face = -f.tdir;
+  const G = 8, L = 22;
+  if (f.t < G) {
+    if (c.left !== c.right) { f.tdir = c.left ? -1 : 1; f.face = -f.tdir; }
+    o.x = f.x + f.side * 1.1; o.y = 0.15 + 0.08 * Math.sin(f.t * 1.3); o.rot = f.side * 0.15 * Math.sin(f.t * 2.1); o.face = -f.side;
+  } else if (f.t <= L) {
+    if (f.t < G + 4 && c.left !== c.right) { f.tdir = c.left ? -1 : 1; f.face = -f.tdir; }
+    const k = (f.t - G) / (L - G), x0 = f.x + f.side * 1.1, x1 = f.x + f.tdir * 0.9;
+    o.x = x0 + (x1 - x0) * ease(k); o.y = 0.15 + (FH * 0.95 - 0.15) * Math.sin(Math.PI * Math.min(1, k * 0.92));
+    o.rot = f.tdir * k * 2.6; o.face = -f.tdir;
+    if (f.t === G + 1) emit({ k: 'swing', heavy: true });
   }
-  if (f.t === T) {
+  if (f.t === L) {
     o.hp = Math.max(0, o.hp - Math.round(12 * power(f))); o.flash = 8; stop = 5;
     emit({ k: 'hit', x: o.x, y: o.y + FH * 0.4, dir: f.tdir, by: f.ch, heavy: true }); call(f, 'GEWORFEN!');
     gainRam(f, 0.7); gainRam(o, 0.2);
     launch(o, f.tdir, 7.5, f, true);
     if (o.hp <= 0) ko(o, f);
   }
-  if (f.t >= 24) { setState(f, 'idle'); faceFoe(f, o); }
+  if (f.t >= 34) { setState(f, 'idle'); faceFoe(f, o); }
 }
+
+// ---------- the ritual: before the first round and after the match both step up and bump fists ----------
+// with the camera on (against the computer) the player has to hold out a fist; the computer waits up to six seconds
+let rite = null, riteDone = false;
+function startRite(after) {
+  rite = { phase: 'walk', t: 0, after, mid: after ? (P.x + C.x) / 2 : 0 };
+  for (const f of [P, C]) { f.vx = f.vy = 0; f.rot = 0; if (f.y > 0) f.y = 0; if (['down', 'ko', 'fly', 'land', 'reel', 'held', 'hit', 'stun'].includes(f.state)) { setState(f, 'getup'); f.ko = false; } else if (f.state !== 'getup') setState(f, 'idle'); }
+}
+function walkTo(f, x, back = false) {
+  if (f.state === 'getup') { if (++f.t < 24) return false; setState(f, 'idle'); }
+  const d = x - f.x, sp = CHARS[f.ch].walk / 60 * (back ? 0.7 : 0.85);
+  if (Math.abs(d) <= sp) { f.x = x; if (f.state !== 'idle') setState(f, 'idle'); return true; }
+  if (!back) f.face = Math.sign(d);
+  const st = back ? 'back' : 'walk'; if (f.state !== st) setState(f, st);
+  f.x += Math.sign(d) * sp; f.step += sp; return false;
+}
+function riteStep(c1) {
+  const r = rite; r.t++;
+  for (const k of SHOTS) pend[k] = remote[k] = false;   // taps during the ritual do not fire afterwards
+  if (r.phase === 'walk') {
+    const a = walkTo(P, r.mid - 1.15), b = walkTo(C, r.mid + 1.15);
+    if (a && b) { r.phase = 'wait'; r.t = 0; faceFoe(P, C); faceFoe(C, P); if (poseIn.on && mode === 'cpu') { msg = 'FAUST RAUS!'; msgT = 1e9; } }
+  } else if (r.phase === 'wait') {
+    const cam = poseIn.on && mode === 'cpu';
+    if (!cam || c1.bump || r.t > 60 * 6) { r.phase = 'bump'; r.t = 0; if (cam) { msg = ''; msgT = 0; } }
+  } else if (r.phase === 'bump') {
+    if (r.t === 1) { setState(P, 'punch'); setState(C, 'punch'); }
+    if (r.t === 6) { emit({ k: 'bump', x: r.mid, y: FH * 0.64 }); call(P, r.after ? 'GUTER KAMPF!' : 'RESPEKT!'); }
+    if (r.t > 1) P.t = C.t = Math.min(r.t, 8);        // hold the fists out (update() does not run during the ritual)
+    if (r.t === 26) { r.phase = r.after ? 'done' : 'back'; r.t = 0; setState(P, 'idle'); setState(C, 'idle'); }
+  } else if (r.phase === 'back') {
+    const a = walkTo(P, -3.5, true), b = walkTo(C, 3.5, true);
+    if (a && b) r.phase = 'done';
+  }
+  if (r.phase === 'done') { rite = null; if (!r.after) { msg = 'RUNDE ' + round; msgT = 100; } }
+}
+
+// ---------- bonus: a parked car to take apart, after the gym and every second fight against the computer ----------
+// parts: [hits it takes, x, y] in the cab's frame (car.js draws it 4 m long, floating 0.7 high, just behind the fight line)
+const CAR_PARTS = { glassF: [1, 1.55, 2.2], glassS: [1, -0.3, 2.2], glassB: [1, -1.95, 2.2], doorF: [2, 0.8, 1.25], doorB: [2, -1.6, 1.25],
+  hood: [2, 3.0, 1.95], trunk: [2, -3.4, 1.95], lightF: [1, 4.0, 1.65], lightB: [1, -4.0, 1.7], podF: [2, 2.3, 0.6], podB: [2, -2.3, 0.6], body: [14, 0, 1.25] };
+const CAR_CALL = { glass: 'SCHEIBE!', door: 'PLATTE AB!', hood: 'NASE AB!', trunk: 'HECK AB!', light: 'LICHT AUS!', pod: 'DÜSE AB!', body: 'ZERLEGT!' };
+let bonus = null, chain = 0;                        // chain: fights in a row against the computer; every second one earns the car
+function startBonus(from) {
+  mode = 'bonus'; bonus = { from, x: 0, hp: {}, score: 0, done: false, gone: 0, view: { x: 0, n: {}, dir: {}, dead: false } };
+  for (const k in CAR_PARTS) { bonus.hp[k] = CAR_PARTS[k][0]; bonus.view.n[k] = 0; }
+  reset(); hideMenu();
+}
+const carTest = (x, y) => !!bonus && Math.abs(x - bonus.x) < 4.4 && y > 0.1 && y < 3.2;
+function carStrike(f, m) {
+  const hx = f.x + f.face * (0.5 + m.reach * 0.55), hy = f.y + FH * m.hy;
+  if (!carTest(hx, hy)) return;
+  f.hitDone = true; carDamage(hx, hy, f.face, m.launch ? 2 : 1); gainRam(f, m.ram * 0.5);
+}
+function carDamage(x, y, dir, dmg) {
+  if (!bonus || bonus.done) return;
+  const lx = x - bonus.x; let id = null, best = 1.5;
+  for (const k in CAR_PARTS) { if (k === 'body' || bonus.hp[k] <= 0) continue; const [, px, py] = CAR_PARTS[k], d = Math.hypot(px - lx, py - y); if (d < best) { best = d; id = k; } }
+  if (!id) {                                          // the body only gives way once most of the car is torn off
+    if (bonus.gone < 7) { emit({ k: 'car', id: null, n: 0, x, y, dir, glass: false }); stop = 1; if (!bonus.hinted) { bonus.hinted = true; call(P, 'ERST ALLES ABREISSEN!'); } return; }
+    id = 'body';
+  }
+  const glass = id.startsWith('glass');
+  bonus.hp[id] = Math.max(0, bonus.hp[id] - dmg);
+  const n = bonus.hp[id] <= 0 ? 3 : id === 'body' ? Math.min(2, Math.floor(3 * (1 - bonus.hp[id] / CAR_PARTS[id][0]))) : CAR_PARTS[id][0] - bonus.hp[id];   // 3 = gone; the body dents in two steps first
+  bonus.view.n[id] = n; bonus.view.dir[id] = dir;
+  emit({ k: 'car', id, n, x, y, dir, glass });
+  bonus.score += n >= 3 ? (id === 'body' ? 500 : 100) : 25; stop = n >= 3 ? 5 : 2;
+  if (n >= 3) { bonus.gone++; call(P, CAR_CALL[id.replace(/[FBS]$/, '')]); if (id === 'body') bonusEnd(true); }
+}
+function bonusEnd(wrecked) {
+  bonus.done = true; bonus.view.dead = wrecked; over = true; matchDone = true; msgT = 1e9;
+  if (wrecked) { bonus.score += Math.ceil(timer) * 10; msg = 'ZERLEGT!'; slow = 40; } else msg = 'ZEIT!';
+  sub = `${bonus.score} PUNKTE` + (wrecked ? ` · ${Math.ceil(timer)} S ÜBRIG` : '');
+}
+function bonusTick() { for (const k in ai) delete ai[k]; if (P.ram < RAM) P.ram = Math.min(RAM, P.ram + 0.03); }   // RAM refills: practise the specials
 
 // ---------- hacks: pick left, up or right while the world stands still ----------
 function hacking(f, o, c) {
@@ -388,6 +477,7 @@ function ko(loser, by) {
   over = true; winner = by; msg = 'K.O.'; msgT = 1e9; slow = 60; endRound();
 }
 function timeUp() {
+  if (mode === 'bonus') { bonusEnd(false); return; }
   over = true; msg = 'ZEIT!'; msgT = 1e9;
   winner = P.hp === C.hp ? null : P.hp > C.hp ? P : C; endRound();
 }
@@ -466,6 +556,9 @@ function gymTick(live) {
   if (C.hp < 30) C.hp = 100;
   const L = LESSONS[gym.i], busy = P.state === 'hack' || P.state === 'ult';
   if (!L) {                                          // free practice afterwards: the RAM refills, every move shows what it was
+    gym.doneT = (gym.doneT || 0) + 1;
+    if (gym.doneT === 100) call(P, 'JETZT: DAS AUTO!');
+    if (gym.doneT === 260) { startBonus('gym'); return; }
     if (!busy) P.ram = Math.min(RAM, P.ram + 0.02);
     const m = MOVE_OF[P.state];
     if (m !== undefined) { gym.cur = m; gym.curT = 75; } else if (gym.curT > 0) gym.curT--; else gym.cur = -1;
@@ -491,7 +584,7 @@ function skipLesson() {
 
 // ---------- input: keyboard, gamepad, body; one-shots wait in pend until a step uses them ----------
 const keys = {}, pad = {}, poseIn = {}, tch = {}, remote = {}, pend = {}, latch = {};   // latch: a held key tapped between two steps still counts once
-const SHOTS = ['punch', 'kick', 'jump', 'special', 'throw', 'hack', 'ult'];
+const SHOTS = ['punch', 'kick', 'jump', 'special', 'throw', 'hack', 'ult', 'bump'];
 const HELD = ['left', 'right', 'up', 'block', 'duck'];
 function gather() {
   const S = [keys, pad, poseIn, tch], c = {};
@@ -509,7 +602,8 @@ addEventListener('keydown', e => {
   if (!e.repeat) {
     if (TAPS[k]) keys[TAPS[k]] = true;
     if (postShown && postKey(k)) { e.preventDefault(); return; }
-    if (k === 'escape' && mode !== 'menu') showMenu();
+    if (k === 'escape' && mode !== 'menu') { if (mode === 'cpu' || mode === 'gym' || mode === 'bonus') setPause(!paused); else showMenu(); }
+    if (paused) { if (k === 'enter' || k === ' ') setPause(false); e.preventDefault(); return; }
     if (k === 'm') soundCycle();
     if (k === 'f') toggleFs();
     if (k === 'n') skipLesson();
@@ -551,7 +645,7 @@ function pollPad() {
   padNav = nav;
   edge(3, () => (pad.throw = true)); edge(4, () => (pad.throw = true));
   edge(6, () => (pad.hack = true)); edge(7, () => (pad.ult = true));
-  edge(9, () => { if (mode === 'menu') startCpu('normal'); else if (postShown) postPick(); });
+  edge(9, () => { if (mode === 'menu') startCpu('normal'); else if (postShown) postPick(); else if (mode === 'cpu' || mode === 'gym' || mode === 'bonus') setPause(!paused); });
   edge(8, () => { if (mode !== 'menu') showMenu(); });
 }
 
@@ -562,6 +656,7 @@ function step() {
   const c1 = gather();
   if (mode === 'guest') { sendInput(c1); return; }
   if (mode === 'menu') { for (const k of SHOTS) pend[k] = false; return; }
+  if (rite) { riteStep(c1); if (mode === 'host') net.send({ t: 's', s: snap() }); return; }
   if (msgT > 0 && !over) { msgT--; if (msgT === 40 && mode !== 'gym') msg = 'FIGHT!'; }
   const live = !over && msgT < 40;
   const c2 = mode === 'cpu' || mode === 'gym' ? ai : remote;
@@ -573,14 +668,15 @@ function step() {
   } else if (stop > 0) stop--;
   else if (slow > 0 && slow-- % 2) { /* K.O. slow motion: every other step stands still */ }
   else {
-    if (mode === 'cpu') cpu(); else if (mode === 'gym') dummy();
+    if (mode === 'cpu') cpu(); else if (mode === 'gym') dummy(); else if (mode === 'bonus') bonusTick();
     update(P, C, live ? c1 : NONE);
-    update(C, P, live ? c2 : NONE);
-    separate(); updateShots();
+    if (mode !== 'bonus') { update(C, P, live ? c2 : NONE); separate(); }
+    updateShots();
     clearShots();
     if (live && mode !== 'gym') { timer -= 1 / 60; if (timer <= 0) { timer = 0; timeUp(); } }
     if (over && ++overT > 50 && winner && ['idle', 'walk', 'block', 'duck'].includes(winner.state) && winner.y <= 0) setState(winner, 'win');
     if (over && !matchDone && overT > 170 && mode !== 'guest') nextRound();
+    if (over && matchDone && overT === 150 && mode !== 'gym' && mode !== 'bonus' && !riteDone) { riteDone = true; startRite(true); }
   }
   if (gym) gymTick(live);
   if (mode === 'host') net.send({ t: 's', s: snap() });
@@ -600,7 +696,8 @@ function frameOf(f) {
     case 'kick': return f.t >= 4 && f.t <= 20 ? 'kick' : 'idle';
     case 'jump': return 'jump';
     case 'airkick': return f.t <= MOVES.airkick.dur ? 'airkick' : 'jump';
-    case 'hit': case 'reel': case 'held': case 'stun': return 'hit';
+    case 'held': return f.y > FH * 0.45 ? 'fly' : 'hit';     // lifted overhead: the flying picture, upside down via rot
+    case 'hit': case 'reel': case 'stun': return 'hit';
     case 'fly': case 'land': return 'fly';
     case 'down': case 'ko': return 'down';
     case 'getup': return 'getup';
@@ -608,14 +705,14 @@ function frameOf(f) {
     case 'special': return f.t >= 6 ? 'special' : 'idle';
     case 'ult': return f.t < 32 ? 'ult' : 'special';
     case 'grab': return 'grab';
-    case 'throw': return 'throw';
+    case 'throw': return f.t < 8 ? 'grab' : 'throw';
     case 'hack': return 'hack';
     default: return 'idle';
   }
 }
 const r3 = v => Math.round(v * 1000) / 1000;
 const look = f => ({ ch: f.ch, x: r3(f.x), y: r3(f.y), face: f.face, frame: frameOf(f), rot: r3(f.rot || 0), flash: f.flash, zap: f.zap,
-  glitch: f.glitch, bo: f.bo, moving: f.state === 'walk' || f.state === 'back', st: r3(f.step), hp: f.hp, ram: r3(f.ram) });
+  glitch: f.glitch, bo: f.bo, moving: f.state === 'walk' || f.state === 'back', st: r3(f.step), hp: f.hp, ram: r3(f.ram), hd: f.hidden ? 1 : 0 });
 const shotLook = () => shots.map(s => ({ x: r3(s.x), y: r3(s.y), ch: s.ch, big: s.big, d: Math.sign(s.vx) }));
 const hackSlot = () => (P.state === 'hack' ? 0 : C.state === 'hack' ? 1 : -1);
 const snap = () => ({ P: look(P), C: look(C), sh: shotLook(), hk: hackSlot(), tm: r3(timer), msg, sub, mt: msgT, over, w: wins, dn: matchDone, st: STAGES[stageIdx][0],
@@ -704,14 +801,16 @@ const isOver = () => (mode === 'guest' ? !!(gs?.dn ?? gs?.over) || lost : matchD
 function restart() {
   if (mode === 'guest') { if (!lost) net.send({ t: 'r' }); return; }
   if (mode === 'cpu' || mode === 'host') reset();
+  else if (mode === 'bonus') startBonus(bonus.from);
 }
-function startCpu(d) { diffKey = d; mode = 'cpu'; reset(); hideMenu(); }
+function startCpu(d) { diffKey = d; mode = 'cpu'; chain = 0; reset(); hideMenu(); }
 function startGym() { mode = 'gym'; reset(); hideMenu(); }
 function hideMenu() {
   menu.hidden = true; hudEl.hidden = false; document.activeElement?.blur();
   document.body.classList.remove('inmenu'); document.body.classList.add('fight');
 }
 function showMenu() {
+  if (paused) setPause(false);
   closeNet(); mode = 'menu'; gs = null; lost = false; reset();
   menu.hidden = false; hudEl.hidden = true; netInfo.textContent = ''; linkEl.textContent = '';
   document.body.classList.add('inmenu'); document.body.classList.remove('fight');
@@ -728,8 +827,19 @@ document.querySelectorAll('[data-p1]').forEach(b => (b.onclick = () => pickChar(
 document.querySelectorAll('[data-p2]').forEach(b => (b.onclick = () => pickChar(2, b.dataset.p2)));
 document.querySelectorAll('[data-d]').forEach(b => (b.onclick = () => startCpu(b.dataset.d)));
 $('gymBtn').onclick = startGym;
+$('bonusBtn').onclick = () => startBonus('menu');
 $('gymSkip').onclick = skipLesson;
-$('padMenu').onclick = () => { if (mode !== 'menu') showMenu(); };
+$('padMenu').onclick = () => { if (mode === 'cpu' || mode === 'gym' || mode === 'bonus') setPause(!paused); else if (mode !== 'menu') showMenu(); };
+// pause (Esc, Start, the MENÜ pad button): the fight stands still, the city goes on
+let paused = false;
+function setPause(v) {
+  if (v === paused || (v && (isOver() || mode === 'menu'))) return;
+  paused = v; $('pause').hidden = !v; box.classList.toggle('post', v); document.activeElement?.blur();
+  for (const k in keys) keys[k] = false; for (const k in tch) tch[k] = false;
+  S.sfx('pick');
+}
+$('pauseGo').onclick = () => setPause(false);
+$('pauseMenu').onclick = () => { setPause(false); showMenu(); };
 
 // ---------- after the match: a small menu instead of starting over at once ----------
 // it comes up once the winner has struck a pose; keys, stick, taps or holding both hands up (camera) pick
@@ -755,11 +865,11 @@ function setPost(v) {
   if (!v) return;
   document.activeElement?.blur();
   const me = mode === 'guest' ? 1 : 0, w = mode === 'guest' ? gs?.w || [0, 0] : wins, res = $('postRes');
-  res.textContent = lost ? 'VERBINDUNG WEG' : w[me] > w[1 - me] ? 'SIEG' : w[me] < w[1 - me] ? 'NIEDERLAGE' : 'UNENTSCHIEDEN';
-  res.classList.toggle('lose', !lost && w[me] < w[1 - me]);
+  res.textContent = mode === 'bonus' ? (bonus.view.dead ? 'BONUS GESCHAFFT' : 'ZEIT UM') : lost ? 'VERBINDUNG WEG' : w[me] > w[1 - me] ? 'SIEG' : w[me] < w[1 - me] ? 'NIEDERLAGE' : 'UNENTSCHIEDEN';
+  res.classList.toggle('lose', mode === 'bonus' ? !bonus.view.dead : !lost && w[me] < w[1 - me]);
   $('postWin').textContent = (mode === 'guest' ? gs?.sub : sub) || '';
   $('postAgain').hidden = lost || (mode === 'host' && !net.conn?.open);
-  $('postNext').hidden = mode !== 'cpu';
+  $('postNext').hidden = !(mode === 'cpu' || (mode === 'bonus' && bonus.from === 'chain'));
   postSel = postBtns.findIndex(b => !b.hidden); postMark();
   $('postHint').textContent = TOUCH ? 'ANTIPPEN ZUM WÄHLEN' : '↑ ↓ UND ENTER · CONTROLLER: STEUERKREUZ UND A · KAMERA: BEIDE HÄNDE HOCH HALTEN = NOCHMAL';
 }
@@ -770,18 +880,20 @@ function postTick(dt) {                              // called every frame from 
   if (!done) postHold = false;
   if (done && postT === 0) {                         // the match just ended: a fanfare or a sad little tune
     const me = mode === 'guest' ? 1 : 0, w = mode === 'guest' ? gs?.w || [0, 0] : wins;
-    jingle = w[me] > w[1 - me] ? 'win' : 'lose';
+    jingle = mode === 'bonus' ? (bonus.view.dead ? 'win' : 'lose') : w[me] > w[1 - me] ? 'win' : 'lose';
   }
   postT = done ? postT + dt : 0;
-  setPost(done && postT > 2.4 && !postHold);
+  setPost(done && postT > (mode === 'bonus' ? 4.5 : 2.4) && !postHold && !rite);
   // music: the menu tune in the menus, each stage its own fight tune, the jingle when the match is decided
   S.music(mode === 'menu' ? 'menu' : done ? (postT < 5.5 ? jingle : 'menu') : THEME[STAGES[stageIdx][0]] || 'street');
 }
 function postHands(k) { if (postShown) postBtns[0].style.setProperty('--k', Math.min(1, k).toFixed(2)); }
 $('postAgain').onclick = () => { postHold = true; setPost(false); restart(); };
 $('postMenu').onclick = () => { setPost(false); showMenu(); };
-$('postNext').onclick = () => {                       // a new opponent on the next stage
+$('postNext').onclick = () => {                       // a new opponent on the next stage; every second fight the car comes first
   postHold = true; setPost(false);
+  if (mode === 'cpu' && ++chain % 2 === 0) { startBonus('chain'); return; }
+  mode = 'cpu';
   const others = IDS.filter(x => x !== myChar && x !== cpuChar);
   pickChar(2, others[Math.random() * others.length | 0] || cpuChar);
   stageBtn.onclick();
@@ -895,10 +1007,10 @@ function gymHud() {
 }
 let winsShown = '';
 function winPips(w) {                                // two diamonds per fighter: round wins
-  const key = mode === 'gym' ? 'gym' : w.join();
+  const key = mode === 'gym' || mode === 'bonus' ? 'gym' : w.join();
   if (key === winsShown) return;
   winsShown = key;
-  [H.w1, H.w2].forEach((el, s) => (el.innerHTML = mode === 'gym' ? '' : [0, 1].map(i => `<i class="${w[s] > i ? 'on' : ''}"></i>`).join('')));
+  [H.w1, H.w2].forEach((el, s) => (el.innerHTML = mode === 'gym' || mode === 'bonus' ? '' : [0, 1].map(i => `<i class="${w[s] > i ? 'on' : ''}"></i>`).join('')));
 }
 for (const r of [H.r1, H.r2]) r.innerHTML = '<i>RAM</i>' + '<b></b>'.repeat(RAM);
 let lag1 = 100, lag2 = 100, shownMsg = '', callT = 0;
@@ -911,9 +1023,13 @@ function ramCells(el, ram, cost) {                 // the label says what the RA
   el.classList.toggle('full', ram >= RAM);
 }
 function hud(a, b, tm, m, s, mt, ov, hk, dt) {
+  if (mode === 'bonus') {                            // the car's bar: the loose parts are the first half, the body the second
+    const ids = Object.keys(CAR_PARTS).filter(k => k !== 'body'), parts = ids.reduce((q, k) => q + bonus.hp[k], 0) / ids.reduce((q, k) => q + CAR_PARTS[k][0], 0);
+    b = { ...b, hp: bonus.hp.body <= 0 ? 0 : 50 * parts + 50 * bonus.hp.body / CAR_PARTS.body[0], ram: 0 };
+  }
   lag1 = Math.max(a.hp, lag1 - 0.35); lag2 = Math.max(b.hp, lag2 - 0.35);
   H.h1.style.width = a.hp + '%'; H.h2.style.width = b.hp + '%'; H.g1.style.width = lag1 + '%'; H.g2.style.width = lag2 + '%';
-  H.n1.textContent = CHARS[a.ch].name; H.n2.textContent = CHARS[b.ch].name;
+  H.n1.textContent = CHARS[a.ch].name; H.n2.textContent = mode === 'bonus' ? 'AUTO' : CHARS[b.ch].name;
   ramCells(H.r1, a.ram, CHARS[a.ch].hack); ramCells(H.r2, b.ram, CHARS[b.ch].hack);
   const tt = mode === 'gym' ? 'GYM' : String(Math.ceil(tm));
   if (H.time.textContent !== tt) { H.time.textContent = tt; H.time.classList.toggle('word', mode === 'gym'); }
@@ -934,6 +1050,7 @@ function hud(a, b, tm, m, s, mt, ov, hk, dt) {
   box.classList.toggle('bo', myBo && Math.random() < 0.4);
   if (mode === 'cpu') { H.t1.textContent = 'DU'; H.t2.textContent = 'CPU · ' + DIFF[diffKey].label; }
   else if (mode === 'gym') { H.t1.textContent = 'DU'; H.t2.textContent = 'DUMMY'; }
+  else if (mode === 'bonus') { H.t1.textContent = 'DU'; H.t2.textContent = 'BONUS'; }
   else if (mode === 'host') { H.t1.textContent = 'DU'; H.t2.textContent = on ? 'ONLINE' : 'GETRENNT'; }
   else if (mode === 'guest') { H.t1.textContent = on ? 'ONLINE' : 'GETRENNT'; H.t2.textContent = 'DU'; }
 }
@@ -962,12 +1079,12 @@ let acc = 0, last = performance.now(), clock = 0;
 function loop(now) {
   const ms = Math.max(0, Math.min(100, now - last)); last = now; acc += ms; clock += ms / 1000;   // the first rAF stamp can lie before `last`
   pollPad();
-  while (acc >= STEP) { step(); acc -= STEP; }
+  while (acc >= STEP) { if (!paused) step(); acc -= STEP; }
   let a, b, sh, hk;
   if (mode === 'guest' && gs) { a = gs.P; b = gs.C; sh = gs.sh || []; hk = gs.hk ?? -1; }
   else { a = look(P); b = look(C); sh = shotLook(); hk = hackSlot(); }
-  W.showFighter(slots[0], a); W.showFighter(slots[1], b); W.showShots(sh);
-  W.frame(ms / 1000, mode === 'menu' ? Math.sin(clock * 0.07) * 14 : (a.x + b.x) / 2);
+  W.showFighter(slots[0], a); W.showFighter(slots[1], b); W.showShots(sh); W.showCar(mode === 'bonus' ? bonus.view : null);
+  W.frame(ms / 1000, mode === 'menu' ? Math.sin(clock * 0.07) * 14 : mode === 'bonus' ? a.x : (a.x + b.x) / 2);
   const dt = ms / 1000;
   if (mode === 'guest') {
     if (lost) hud(a, b, gs?.tm ?? 99, 'VERBINDUNG WEG', '', 1, true, -1, dt);
