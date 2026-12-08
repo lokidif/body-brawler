@@ -1,7 +1,7 @@
 // Zoombrawl rules: two of four fighters, player 1 against the computer or a friend online.
 // Fixed 60 Hz steps in world units (2 units = 1 m). world.js draws, this file decides.
 // Online is host-authoritative: the host simulates and sends snapshots, the guest only sends input and draws.
-import * as W from './world.js?v=10';
+import * as W from './world.js?v=11';
 import { initPose } from './pose.js?v=7';
 
 const $ = id => document.getElementById(id);

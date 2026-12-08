@@ -12,7 +12,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { ASSETS } from './stages.js?v=2';
 import { shared as softU, softScene, SoftPass, RaysPass, beam, clearBeams, mist, bokeh, pool, petals, updateSoft } from './atmos.js?v=1';
 import { makeStall } from './stall3d.js?v=1';
-const VER = 'v6';                                      // bump with every published asset change
+const VER = 'v7';                                      // bump with every published asset change
 
 const box = document.getElementById('stageBox');
 const canvas = document.getElementById('gl');
