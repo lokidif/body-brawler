@@ -1,9 +1,10 @@
 // Zoombrawl rules: two of eight fighters, player 1 against the computer or a friend online.
 // Fixed 60 Hz steps in world units (2 units = 1 m). world.js draws, this file decides.
 // Online is host-authoritative: the host simulates and sends snapshots, the guest only sends input and draws.
-import * as W from './world.js?v=14';
+import * as W from './world.js?v=15';
 import { initPose } from './pose.js?v=9';
 import * as S from './sound.js?v=2';
+import { CAB } from './car.js?v=2';
 
 const $ = id => document.getElementById(id);
 const FH = W.FH, STEP = 1000 / 60;
@@ -135,7 +136,7 @@ function update(f, o, c, mul) {
   if (f.zap > 0) f.zap--;
   if (f.cool > 0) f.cool--;
   if (f.bo > 0) f.bo--;
-  const raw = c;
+  const raw = c; f.py = f.y; f.px = f.x;
   if (f.glitch > 0) { f.glitch--; c = { ...c, left: c.right, right: c.left }; }   // glitched: left and right swapped
   if (LAUNCH[f.state]) return flight(f, o);
   switch (f.state) {
@@ -165,7 +166,8 @@ function update(f, o, c, mul) {
       if (f.state === 'jump' && (c.kick || c.punch) && !f.air) { setState(f, 'airkick'); f.air = true; faceFoe(f, o); emit({ k: 'swing', heavy: true }); }
       if (f.state === 'airkick') { const m = MOVES.airkick; if (f.t >= m.act[0] && f.t <= m.act[1] && !f.hitDone) strike(f, o, m); }
       f.vy -= GRAV; f.y += f.vy; f.x += f.vx; keepNear(f, o);
-      if (f.y <= 0) { f.y = 0; f.vy = f.vx = 0; setState(f, 'idle'); emit({ k: 'land', x: f.x, hard: false }); }
+      const fl = floorAt(f.x, f.py);                 // the ground, or the cab's hull and roof in the bonus
+      if (f.y <= fl && f.vy <= 0) { f.y = fl; f.vy = f.vx = 0; setState(f, 'idle'); emit({ k: 'land', x: f.x, hard: false }); }
       return;
     }
   }
@@ -346,9 +348,21 @@ function riteStep(c1) {
 }
 
 // ---------- bonus: a parked car to take apart, after the gym and every second fight against the computer ----------
-// parts: [hits it takes, x, y] in the cab's frame (car.js draws it 4 m long, floating 0.7 high, just behind the fight line)
-const CAR_PARTS = { glassF: [1, 1.55, 2.2], glassS: [1, -0.3, 2.2], glassB: [1, -1.95, 2.2], doorF: [2, 0.8, 1.25], doorB: [2, -1.6, 1.25],
-  hood: [2, 3.0, 1.95], trunk: [2, -3.4, 1.95], lightF: [1, 4.0, 1.65], lightB: [1, -4.0, 1.7], podF: [2, 2.3, 0.6], podB: [2, -2.3, 0.6], body: [14, 0, 1.25] };
+// parts: [hits it takes, x, y, z] in the cab's own frame (car.js); it stands turned three-quarters toward the camera
+// and scaled up, so carX() turns a cab position into a stage x
+const Yc = CAB.HOVER, Dz = CAB.D / 2;
+const CAR_PARTS = { glassF: [1, 1.3, Yc + 1.9, 0], glassS: [1, -0.5, Yc + 1.9, Dz], glassB: [1, -2.0, Yc + 1.9, Dz], doorF: [2, 0.6, Yc + 0.7, Dz], doorB: [2, -1.7, Yc + 0.7, Dz],
+  hood: [2, 2.95, Yc + 1.9, 0], trunk: [2, -3.3, Yc + 1.7, 0], lightF: [1, 4.0, Yc + 1.1, 0], lightB: [1, -4.0, Yc + 1.15, 0], podF: [2, 2.3, Yc, Dz - 0.5], podB: [2, -2.3, Yc, Dz - 0.5], body: [14, 0, Yc + 0.7, 0] };
+const carX = (lx, lz = 0) => bonus.x + (lx * Math.cos(CAB.ROT) + lz * Math.sin(CAB.ROT)) * CAB.SCALE;
+// where you can stand on the cab: [x0, x1, top] on the stage, for how it floats or sits right now
+function cabPlatforms() {
+  if (!bonus) return [];
+  const s = CAB.SCALE, pods = (bonus.hp.podF <= 0) + (bonus.hp.podB <= 0), dead = bonus.view.dead;
+  const base = (-CAB.HOVER * (dead ? 1 : 0.3 * pods) + (dead ? -0.1 : 0)) * s;
+  const hull = base + (Yc + CAB.HULL) * s, roof = base + (Yc + CAB.ROOF) * s, nose = base + (Yc + 2.45) * s;
+  return [[carX(-4.1), carX(-2.3), hull], [carX(1.1), carX(1.9), hull], [carX(-2.3), carX(1.1), roof], [carX(1.9), carX(4.1), nose]];   // tail, the step before the nose, the roof, the nose: no gaps
+}
+function floorAt(x, yFrom) { let best = 0; if (mode !== 'bonus') return 0; for (const [x0, x1, top] of cabPlatforms()) if (x >= x0 && x <= x1 && top <= yFrom + 0.06 && top > best) best = top; return best; }
 const CAR_CALL = { glass: 'SCHEIBE!', door: 'PLATTE AB!', hood: 'NASE AB!', trunk: 'HECK AB!', light: 'LICHT AUS!', pod: 'DÜSE AB!', body: 'ZERLEGT!' };
 let bonus = null, chain = 0;                        // chain: fights in a row against the computer; every second one earns the car
 function startBonus(from) {
@@ -356,7 +370,7 @@ function startBonus(from) {
   for (const k in CAR_PARTS) { bonus.hp[k] = CAR_PARTS[k][0]; bonus.view.n[k] = 0; }
   reset(); hideMenu();
 }
-const carTest = (x, y) => !!bonus && Math.abs(x - bonus.x) < 4.4 && y > 0.1 && y < 3.2;
+const carTest = (x, y) => !!bonus && Math.abs(x - bonus.x) < 4.6 && y > 0.1 && y < 3.8;
 function carStrike(f, m) {
   const hx = f.x + f.face * (0.5 + m.reach * 0.55), hy = f.y + FH * m.hy;
   if (!carTest(hx, hy)) return;
@@ -364,8 +378,8 @@ function carStrike(f, m) {
 }
 function carDamage(x, y, dir, dmg) {
   if (!bonus || bonus.done) return;
-  const lx = x - bonus.x; let id = null, best = 1.5;
-  for (const k in CAR_PARTS) { if (k === 'body' || bonus.hp[k] <= 0) continue; const [, px, py] = CAR_PARTS[k], d = Math.hypot(px - lx, py - y); if (d < best) { best = d; id = k; } }
+  let id = null, best = 1.6;
+  for (const k in CAR_PARTS) { if (k === 'body' || bonus.hp[k] <= 0) continue; const [, px, py, pz] = CAR_PARTS[k], d = Math.hypot(carX(px, pz) - x, py * CAB.SCALE - y); if (d < best) { best = d; id = k; } }
   if (!id) {                                          // the body only gives way once most of the car is torn off
     if (bonus.gone < 7) { emit({ k: 'car', id: null, n: 0, x, y, dir, glass: false }); stop = 1; if (!bonus.hinted) { bonus.hinted = true; call(P, 'ERST ALLES ABREISSEN!'); } return; }
     id = 'body';
@@ -382,6 +396,15 @@ function bonusEnd(wrecked) {
   bonus.done = true; bonus.view.dead = wrecked; over = true; matchDone = true; msgT = 1e9;
   if (wrecked) { bonus.score += Math.ceil(timer) * 10; msg = 'ZERLEGT!'; slow = 40; } else msg = 'ZEIT!';
   sub = `${bonus.score} PUNKTE` + (wrecked ? ` · ${Math.ceil(timer)} S ÜBRIG` : '');
+}
+// standing on the cab: step off an edge and you fall; the cabin and the nose are walls when you stand lower
+function cabStand(f) {
+  if (f.state === 'jump' || f.state === 'airkick' || f.y <= 0) {
+    if (f.y > 0 || f.state === 'jump' || f.state === 'airkick') return;
+  }
+  for (const [x0, x1, top] of cabPlatforms()) if (f.x >= x0 && f.x <= x1 && top > f.y + 0.2 && f.y > 0) { f.x = f.px; break; }
+  const fl = floorAt(f.x, f.y);
+  if (f.y > 0 && fl < f.y - 0.02) { setState(f, 'jump'); f.vy = 0; f.vx = 0; f.air = false; }
 }
 function bonusTick() { for (const k in ai) delete ai[k]; if (P.ram < RAM) P.ram = Math.min(RAM, P.ram + 0.03); }   // RAM refills: practise the specials
 
@@ -670,7 +693,7 @@ function step() {
   else {
     if (mode === 'cpu') cpu(); else if (mode === 'gym') dummy(); else if (mode === 'bonus') bonusTick();
     update(P, C, live ? c1 : NONE);
-    if (mode !== 'bonus') { update(C, P, live ? c2 : NONE); separate(); }
+    if (mode !== 'bonus') { update(C, P, live ? c2 : NONE); separate(); } else cabStand(P);
     updateShots();
     clearShots();
     if (live && mode !== 'gym') { timer -= 1 / 60; if (timer <= 0) { timer = 0; timeUp(); } }

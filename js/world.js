@@ -13,7 +13,7 @@ import { ASSETS } from './stages.js?v=2';
 import { shared as softU, softScene, SoftPass, RaysPass, beam, clearBeams, mist, bokeh, pool, petals, updateSoft } from './atmos.js?v=1';
 import { makeStall, makeSignBack, makeMast } from './stall3d.js?v=3';
 import { makePlant, makeHolo, makeBlimp, makeDrone, makeBirds } from './life.js?v=1';
-import { makeBonusCar } from './car.js?v=1';
+import { makeBonusCar } from './car.js?v=2';
 const VER = 'v8';                                      // bump with every published asset change
 
 const box = document.getElementById('stageBox');
@@ -857,7 +857,7 @@ function shed(m, dir, hard = 1) {                    // a part comes off: keep i
 }
 export function showCar(st) {
   if (!st) { if (car) { stage.g.remove(car.g); car = null; } return; }
-  if (!car) { car = makeBonusCar(); car.g.position.set(st.x, 0, -1.8); stage.g.add(car.g); car.applied = {}; car.deadT = 0; }
+  if (!car) { car = makeBonusCar(); car.g.position.set(st.x, 0, -1.6); stage.g.add(car.g); car.applied = {}; car.deadT = 0; }
   for (const id in st.n) {
     const n = st.n[id], was = car.applied[id] || 0;
     if (n === was) continue;
@@ -867,13 +867,13 @@ export function showCar(st) {
     if (n >= 3 && id !== 'body') {
       const wp = new THREE.Vector3(); m.getWorldPosition(wp);
       if (id.startsWith('glass')) { sparks(wp, dir, 36, GLASS, 9); m.visible = false; }
-      else if (id.startsWith('pod')) { [...m.children].forEach(c => shed(c, dir, 0.8)); car.g.remove(m); car.state(id, 3, dir); }
+      else if (m.isGroup) { [...m.children].forEach(c => shed(c, dir, 0.8)); car.g.remove(m); car.state(id, 3, dir); sparks(wp, dir, 20, GUARD, 8); }   // pods, the nose, the lamp cluster
       else { (m.userData.extra || []).forEach(e => shed(e, dir, 0.6)); shed(m, dir); sparks(wp, dir, 20, GUARD, 8); }
       if (id.startsWith('light')) sparks(wp, dir, 16, ELECTRIC, 8);
     } else car.state(id, n, dir);
     if (id === 'body' && n >= 3) {                   // the wreck: everything still on it jumps, smoke and fire follow
-      for (const k of ['glassF', 'glassS', 'glassB', 'doorF', 'doorB', 'hood', 'trunk', 'lightF', 'lightB']) if ((car.applied[k] || 0) < 3 && car.parts[k].parent) { car.applied[k] = 3; if (k.startsWith('glass')) car.parts[k].visible = false; else shed(car.parts[k], Math.random() > 0.5 ? 1 : -1, 1.3); }
-      for (const k of ['stripe', 'stripe2', 'handle', 'sign', 'antenna']) if (car.extras[k].parent) shed(car.extras[k], 1, 0.7);
+      for (const k of ['glassF', 'glassS', 'glassB', 'doorF', 'doorB', 'trunk', 'lightB']) if ((car.applied[k] || 0) < 3 && car.parts[k].parent) { car.applied[k] = 3; if (k.startsWith('glass')) car.parts[k].visible = false; else shed(car.parts[k], Math.random() > 0.5 ? 1 : -1, 1.3); }
+      for (const k of ['stripe', 'stripe2', 'handle', 'sign', 'antenna', 'beacon']) if (car.extras[k].parent) shed(car.extras[k], 1, 0.7);
       addShake(0.5); embers(new THREE.Vector3(st.x, 1.6, -1.2), 40, HOT); car.dead = true;
     }
   }

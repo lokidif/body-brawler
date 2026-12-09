@@ -12,22 +12,22 @@ from PIL import Image, ImageOps
 FRAMES = ['idle', 'walk', 'walk2', 'crouch', 'block', 'punch', 'kick', 'jump', 'airkick', 'hit', 'fly', 'down', 'getup', 'win',
           'grab', 'throw', 'special', 'hack', 'ult', 'back', 'back2', 'cpunch', 'sweep']
 PICK = {
-  'oma': dict(idle='A_1301_1', walk='A_1301_2', walk2='A_1302_2', crouch='A_1301_3', block='J_1302_3', punch='B_1302_2', kick='B_1302_3',
+  'oma': dict(idle='A_1301_1', walk='A_1301_2', walk2='A_1302_2', crouch='A_1301_3', block='J_1302_3', punch='B_1302_2', kick='B_1302_3:m',
               jump='B_1302_4', airkick='C_1302_2', hit='E_1301_1', fly='E_1302_2', down='E_1301_3', getup='E_1302_4', win='F_1302_4',
-              grab='C_1302_3', throw='G_1302_3', special='D_1301_1:w', hack='D_1301_2', ult='D_1302_4', back='K_1301_3', back2='K_1301_4',
-              cpunch='J_1302_4', sweep='K_1301_2'),
+              grab='C_1302_3', throw='G_1302_3', special='D_1301_1:c0.82', hack='D_1301_2', ult='D_1302_4', back='K_1301_3', back2='K_1301_4',
+              cpunch='J_1302_4:m', sweep='K_1301_2'),
   'kruemel': dict(idle='A_1311_1', walk='A_1311_2', walk2='A_1311_3', crouch='A_1311_4', block='K_1311_3', punch='B_1311_2', kick='B_1311_3',
                   jump='H_1311_2', airkick='C_1311_2', hit='E_1311_1', fly='E_1311_2', down='E_1311_3', getup='J_1311_2', win='F_1311_4',
                   grab='G_1311_2', throw='G_1311_4', special='D_1311_2:c0.78', hack='D_1311_3', ult='D_1311_4', back='F_1311_2', back2='F_1311_2',
-                  cpunch='H_1311_4', sweep='K_1311_2'),
+                  cpunch='K_1311_4', sweep='K_1311_2'),
   'regent': dict(idle='A_1302_1', walk='A_1302_2', walk2='A_1302_2', crouch='A_1302_3', block='F_1302_2', punch='B_1302_2', kick='B_1302_3',
                  jump='B_1302_4', airkick='C_1302_2', hit='E_1302_1', fly='E_1302_2', down='E_1302_3', getup='K_1302_2', win='F_1302_4',
                  grab='G_1302_2', throw='G_1302_4', special='D_1302_2:c0.58', hack='D_1302_3', ult='D_1302_4', back='K_1302_3', back2='K_1302_3',
                  cpunch='J_1302_2', sweep='K_1301_2'),
   'kanal': dict(idle='A_1301_1', walk='A_1301_2', walk2='A_1301_3', crouch='A_1302_4', block='J_1302_3', punch='B_1302_2', kick='B_1301_3',
                 jump='B_1302_4', airkick='C_1302_2', hit='E_1301_1', fly='E_1302_2', down='E_1302_3', getup='E_1302_4', win='F_1302_4',
-                grab='C_1302_3', throw='G_1302_3', special='D_1301_2:w', hack='D_1302_3', ult='D_1302_4', back='K_1301_3', back2='K_1301_4',
-                cpunch='J_1302_4', sweep='K_1302_2'),
+                grab='C_1302_3', throw='G_1302_3', special='D_1301_2:w:m', hack='D_1302_3', ult='D_1302_4', back='K_1301_3', back2='K_1301_4',
+                cpunch='J_1302_4:m', sweep='K_1302_2'),
 }
 PORTRAIT = { 'kruemel': 'pt5_kruemel_1321', 'oma': 'pt5_oma_1321', 'kanal': 'pt5_kanal_1321', 'regent': 'pt5_regent_1321' }
 Z = '../assets/zb'
